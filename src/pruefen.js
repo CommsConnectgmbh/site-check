@@ -1,0 +1,132 @@
+// Führt alle passiven Prüfungen für eine Adresse aus.
+import { pruefeZiel } from './ziel.js';
+import { abrufen } from './http.js';
+import { pruefeTransport } from './checks/transport.js';
+import { pruefeHeader } from './checks/header.js';
+import { pruefeDateien } from './checks/dateien.js';
+import { pruefeGeheimnisse } from './checks/geheimnisse.js';
+import { ladeSeite, werteBrowserAus, ordneEin } from './checks/browser.js';
+import {
+  findeLink, pruefeImpressumText, pruefeDatenschutzText, rechtsBefundeLinks,
+  IMPRESSUM_TEXT, IMPRESSUM_HREF, DATENSCHUTZ_TEXT, DATENSCHUTZ_HREF,
+} from './checks/recht.js';
+import { nichtPruefbar } from './befund.js';
+
+export function htmlZuText(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#64;|&commat;/g, '@')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
+}
+
+/** Erkennt Bot-Abfragen von Vercel, Cloudflare und ähnlichen Diensten. */
+export function botSchutz(antwort) {
+  const h = antwort.headers;
+  if ((h.get('x-vercel-mitigated') || '').toLowerCase() === 'challenge') return 'Vercel';
+  if ((h.get('cf-mitigated') || '').toLowerCase() === 'challenge') return 'Cloudflare';
+  if ([403, 429, 503].includes(antwort.status) &&
+      /Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt|Just a moment\.\.\.|cf-chl-|Attention Required! \| Cloudflare|DDoS-Guard|Checking your browser/i.test(antwort.text || '')) {
+    return 'Browser-Abfrage';
+  }
+  return null;
+}
+
+const ABFRAGE_TEXT = /Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt|Just a moment\.\.\.|Checking your browser|Attention Required/i;
+
+/** Liefert den lesbaren Text einer Unterseite oder { geblockt } bzw. null. Nie Text einer Abfrageseite. */
+async function textVon(url, optionen) {
+  const r = await abrufen(url, { maxBytes: 1_500_000 });
+  if (r.ok && botSchutz(r)) return { geblockt: botSchutz(r) };
+  if (r.ok && r.status === 200) {
+    const t = htmlZuText(r.text);
+    if (ABFRAGE_TEXT.test(t.slice(0, 3000))) return { geblockt: 'Browser-Abfrage' };
+    if (t.length > 400) return { text: t };
+  }
+  const s = await ladeSeite(new URL(url), optionen);
+  if (s.fehler) return null;
+  if (ABFRAGE_TEXT.test(`${s.titel}\n${s.text.slice(0, 3000)}`)) return { geblockt: 'Browser-Abfrage' };
+  return { text: s.text };
+}
+
+export async function pruefe(eingabe, optionen = {}) {
+  const url = await pruefeZiel(eingabe);
+  const start = Date.now();
+  const befunde = [];
+
+  const haupt = await abrufen(url, { maxBytes: 2_000_000 });
+  if (!haupt.ok) {
+    return { url: url.href, befunde: [nichtPruefbar('erreichbar', 'sicherheit', 'Seite erreichbar', haupt.fehler)], dauerMs: Date.now() - start };
+  }
+  const endUrl = new URL(haupt.url);
+
+  const schutz = botSchutz(haupt);
+  if (schutz) {
+    const transport = await pruefeTransport(endUrl);
+    return {
+      url: endUrl.href,
+      titel: '',
+      geblockt: schutz,
+      befunde: [
+        ...transport,
+        nichtPruefbar('bot-schutz', 'sicherheit', `Seite durch Bot-Schutz (${schutz}) abgeschirmt`,
+          'Die Seite antwortet automatischen Abrufen nur mit einer Browser-Abfrage. Header, Dateien, Cookies, Impressum und Datenschutz lassen sich so nicht prüfen. Hinweis: Auch Link-Vorschauen (LinkedIn, WhatsApp) und manche Suchdienste scheitern daran.'),
+      ],
+      dienste: [],
+      dauerMs: Date.now() - start,
+    };
+  }
+
+  const [transport, dateien, seite] = await Promise.all([
+    pruefeTransport(endUrl),
+    pruefeDateien(endUrl),
+    ladeSeite(endUrl, optionen),
+  ]);
+  befunde.push(...transport, ...pruefeHeader(haupt.headers), ...dateien);
+
+  const html = seite.fehler ? haupt.text : seite.html;
+  befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || []));
+  befunde.push(...werteBrowserAus(endUrl, seite));
+
+  const browserGeblockt = !seite.fehler && ABFRAGE_TEXT.test(`${seite.titel}\n${(seite.text || '').slice(0, 3000)}`);
+  // Links aus dem Browser, sonst aus dem rohen HTML der Startseite
+  let links = browserGeblockt || seite.fehler ? [] : (seite.links || []);
+  if (!links.length) {
+    links = [...haupt.text.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((m) => {
+      try { return { href: new URL(m[1], endUrl).href, text: htmlZuText(m[2]) }; } catch { return null; }
+    }).filter(Boolean);
+  }
+  const impressumUrl = findeLink(links, IMPRESSUM_TEXT, IMPRESSUM_HREF);
+  const datenschutzUrl = findeLink(links, DATENSCHUTZ_TEXT, DATENSCHUTZ_HREF);
+  if (!links.length) {
+    befunde.push(nichtPruefbar('impressum-link', 'recht', 'Impressum-Link', 'Startseite nicht auswertbar (Bot-Schutz oder keine Links).'));
+  } else befunde.push(...rechtsBefundeLinks(impressumUrl, datenschutzUrl));
+
+  const dienste = [...new Set((seite.anfragen || []).map((a) => ordneEin(a.host)).filter((d) => d && d.art !== 'technisch').map((d) => d.name))];
+  const grund = (t) => (t?.geblockt ? `Bot-Schutz (${t.geblockt}) blockiert den Abruf.` : 'Seite nicht lesbar.');
+  if (impressumUrl) {
+    const t = await textVon(impressumUrl, optionen);
+    befunde.push(...(t?.text ? pruefeImpressumText(t.text) : [nichtPruefbar('impressum-angaben', 'recht', 'Impressum lesen', grund(t))]));
+  }
+  if (datenschutzUrl) {
+    const t = await textVon(datenschutzUrl, optionen);
+    befunde.push(...(t?.text ? pruefeDatenschutzText(t.text, dienste) : [nichtPruefbar('datenschutz-angaben', 'recht', 'Datenschutzerklärung lesen', grund(t))]));
+  }
+
+  return { url: endUrl.href, titel: seite.titel || '', befunde, dienste, dauerMs: Date.now() - start };
+}
+
+const GEWICHT = { hoch: 25, mittel: 10, niedrig: 4, info: 0 };
+export function punkte(befunde) {
+  let abzug = 0;
+  for (const b of befunde) {
+    if (b.status === 'problem') abzug += GEWICHT[b.schwere] ?? 0;
+    else if (b.status === 'hinweis') abzug += 2;
+  }
+  return Math.max(0, 100 - abzug);
+}

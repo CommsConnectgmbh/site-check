@@ -1,0 +1,148 @@
+// Lädt die Seite wie ein Besucher, ohne in den Cookie-Banner zu klicken, und hält fest,
+// was dabei an Dritte geht. Jede Anfrage wird gegen nicht öffentliche Ziele geprüft.
+import { chromium } from 'playwright-core';
+import { pruefeAufloesung } from '../ziel.js';
+import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
+
+export const DRITTE = [
+  { re: /(^|\.)google-analytics\.com$|(^|\.)analytics\.google\.com$/, name: 'Google Analytics', art: 'tracking' },
+  { re: /(^|\.)googletagmanager\.com$/, name: 'Google Tag Manager', art: 'tracking' },
+  { re: /(^|\.)doubleclick\.net$|(^|\.)googleadservices\.com$|(^|\.)googlesyndication\.com$/, name: 'Google Ads', art: 'tracking' },
+  { re: /(^|\.)facebook\.(net|com)$/, name: 'Meta/Facebook Pixel', art: 'tracking' },
+  { re: /(^|\.)hotjar\.(com|io)$/, name: 'Hotjar', art: 'tracking' },
+  { re: /(^|\.)clarity\.ms$/, name: 'Microsoft Clarity', art: 'tracking' },
+  { re: /(^|\.)bat\.bing\.com$/, name: 'Microsoft Ads', art: 'tracking' },
+  { re: /(^|\.)(analytics\.)?tiktok\.com$/, name: 'TikTok Pixel', art: 'tracking' },
+  { re: /(^|\.)licdn\.com$|(^|\.)ads\.linkedin\.com$/, name: 'LinkedIn Insight', art: 'tracking' },
+  { re: /(^|\.)hubspot\.com$|(^|\.)hs-scripts\.com$|(^|\.)hs-analytics\.net$/, name: 'HubSpot', art: 'tracking' },
+  { re: /^fonts\.(googleapis|gstatic)\.com$/, name: 'Google Fonts', art: 'fonts' },
+  { re: /(^|\.)youtube\.com$|(^|\.)ytimg\.com$/, name: 'YouTube', art: 'einbettung' },
+  { re: /^maps\.(googleapis|gstatic)\.com$|(^|\.)google\.com$/, name: 'Google Maps/Dienste', art: 'einbettung' },
+  { re: /(^|\.)vimeo\.com$|(^|\.)vimeocdn\.com$/, name: 'Vimeo', art: 'einbettung' },
+  { re: /(^|\.)sentry\.io$|(^|\.)ingest\.(de\.)?sentry\.io$/, name: 'Sentry', art: 'technisch' },
+  { re: /(^|\.)vercel-scripts\.com$|(^|\.)vercel-insights\.com$/, name: 'Vercel Analytics', art: 'technisch' },
+  { re: /(^|\.)plausible\.io$/, name: 'Plausible', art: 'technisch' },
+  { re: /(^|\.)posthog\.com$/, name: 'PostHog', art: 'tracking' },
+];
+
+export const TRACKING_COOKIES = /^(_ga|_gid|_gat|_gcl_|_fbp|_fbc|fr$|_hj|_clck|_clsk|MUID|_uetsid|_uetvid|li_|lidc|bcookie|_ttp|_tt_|hubspotutk|__hs|ph_)/;
+const CMP = /usercentrics|cookiebot|consentmanager|klaro|borlabs|onetrust|cookieyes|iubenda|ccm19|cookiefirst|didomi|trustarc|osano/i;
+
+export function ordneEin(host) {
+  return DRITTE.find((d) => d.re.test(host)) || null;
+}
+
+function eigeneDomain(host, ziel) {
+  const basis = (h) => h.split('.').slice(-2).join('.');
+  return basis(host) === basis(ziel);
+}
+
+export async function ladeSeite(url, { zeitlimitMs = 25_000, chromePfad } = {}) {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: chromePfad || process.env.CHROME_PFAD || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  });
+  const erlaubt = new Map();
+  const anfragen = [];
+  const skripte = new Set();
+  let mixed = [];
+  try {
+    const ctx = await browser.newContext({ locale: 'de-DE', userAgent: undefined, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    await page.route('**/*', async (route) => {
+      const u = new URL(route.request().url());
+      if (u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return route.abort();
+      if (!erlaubt.has(u.hostname)) {
+        erlaubt.set(u.hostname, pruefeAufloesung(u.hostname).then(() => true, () => false));
+      }
+      return (await erlaubt.get(u.hostname)) ? route.continue() : route.abort();
+    });
+    page.on('request', (r) => {
+      const u = new URL(r.url());
+      anfragen.push({ host: u.hostname, typ: r.resourceType(), url: r.url() });
+      if (r.resourceType() === 'script') skripte.add(r.url());
+      if (url.protocol === 'https:' && u.protocol === 'http:') mixed.push(r.url());
+    });
+    const antwort = await page.goto(url.href, { waitUntil: 'load', timeout: zeitlimitMs }).catch((e) => ({ fehler: e.message }));
+    if (antwort?.fehler) return { fehler: antwort.fehler };
+    await page.waitForTimeout(3500);
+    const daten = await page.evaluate(() => {
+      const links = [...document.querySelectorAll('a[href]')].map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
+      const sichtbar = document.body ? document.body.innerText.slice(0, 20000) : '';
+      return { links, text: sichtbar, html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
+    });
+    const cookies = await ctx.cookies();
+    const status = antwort?.status?.() ?? null;
+    const endUrl = page.url();
+    return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl, ...daten };
+  } finally {
+    await browser.close();
+  }
+}
+
+export function werteBrowserAus(url, s) {
+  const b = [];
+  if (s.fehler) return [nichtPruefbar('browser', 'recht', 'Seite im Browser laden', s.fehler)];
+  if (/Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt|Just a moment\.\.\.|Checking your browser|Attention Required/i.test(`${s.titel}\n${s.text.slice(0, 2000)}`)) {
+    return [nichtPruefbar('browser', 'recht', 'Seite im Browser laden', 'Bot-Schutz blockiert den Prüf-Browser; Cookies, Tracking und Banner nicht prüfbar.')];
+  }
+
+  const fremd = new Map();
+  for (const a of s.anfragen) {
+    if (eigeneDomain(a.host, url.hostname)) continue;
+    const d = ordneEin(a.host);
+    const key = d ? d.name : a.host;
+    if (!fremd.has(key)) fremd.set(key, { ...(d || { name: a.host, art: 'sonstige' }), hosts: new Set() });
+    fremd.get(key).hosts.add(a.host);
+  }
+  const banner = CMP.test(s.html) || /cookie|einwillig|zustimm|consent/i.test(s.text.slice(0, 6000)) && /(akzeptier|zustimm|ablehnen|alle erlauben|einverstanden|accept)/i.test(s.text.slice(0, 8000));
+
+  const tracking = [...fremd.values()].filter((d) => d.art === 'tracking');
+  if (tracking.length) {
+    b.push(problem('tracking-vor-einwilligung', 'recht', 'hoch', 'Tracking startet ohne Einwilligung',
+      `Schon beim Laden, ohne Klick auf einen Banner, gehen Anfragen an: ${tracking.map((t) => t.name).join(', ')}.`,
+      'Tracking-Skripte erst nach aktiver Einwilligung laden (TDDDG § 25, DSGVO). Typischer Abmahngrund.'));
+  } else b.push(ok('tracking-vor-einwilligung', 'recht', 'Kein Tracking vor der Einwilligung'));
+
+  const fonts = fremd.get('Google Fonts');
+  if (fonts) {
+    b.push(problem('google-fonts', 'recht', 'mittel', 'Google Fonts werden von Google-Servern geladen',
+      'Dabei wird die IP-Adresse der Besucher an Google übertragen (LG München I, 3 O 17493/20).',
+      'Schriften selbst hosten (z. B. next/font oder lokale Dateien).'));
+  } else b.push(ok('google-fonts', 'recht', 'Keine Google Fonts von Google-Servern'));
+
+  const einb = [...fremd.values()].filter((d) => d.art === 'einbettung');
+  if (einb.length) {
+    b.push(hinweis('einbettungen', 'recht', 'Externe Einbettungen laden sofort',
+      `${einb.map((e) => e.name).join(', ')} wird ohne vorherige Zustimmung geladen.`,
+      'Einbettungen erst nach Klick laden (Zwei-Klick-Lösung) oder youtube-nocookie.com verwenden.'));
+  }
+
+  const trackCookies = s.cookies.filter((c) => TRACKING_COOKIES.test(c.name));
+  if (trackCookies.length) {
+    b.push(problem('cookies-vor-einwilligung', 'recht', 'hoch', 'Tracking-Cookies ohne Einwilligung gesetzt',
+      `Gesetzt ohne Zustimmung: ${[...new Set(trackCookies.map((c) => c.name))].join(', ')}.`,
+      'Diese Cookies erst nach Einwilligung setzen.'));
+  } else b.push(ok('cookies-vor-einwilligung', 'recht', 'Keine Tracking-Cookies vor der Einwilligung', s.cookies.length ? `${s.cookies.length} technisch wirkende Cookies gesetzt.` : 'Keine Cookies gesetzt.'));
+
+  const brauchtBanner = tracking.length || trackCookies.length || einb.length || fonts;
+  if (brauchtBanner && !banner) {
+    b.push(problem('consent-banner', 'recht', 'mittel', 'Kein Einwilligungs-Banner erkennbar',
+      'Die Seite nutzt Dienste, die eine Einwilligung brauchen, zeigt aber keinen erkennbaren Banner.',
+      'Einwilligungs-Banner mit gleichwertigem „Ablehnen“-Knopf einbauen.'));
+  } else if (!brauchtBanner) {
+    b.push(ok('consent-banner', 'recht', 'Kein Einwilligungs-Banner nötig', 'Es wurden keine einwilligungspflichtigen Dienste beim Laden erkannt.'));
+  } else b.push(ok('consent-banner', 'recht', 'Einwilligungs-Banner erkannt'));
+
+  const insecure = s.cookies.filter((c) => !TRACKING_COOKIES.test(c.name) && eigeneDomain(c.domain.replace(/^\./, ''), url.hostname) && (!c.secure || c.sameSite === 'None' && !c.secure));
+  if (insecure.length) {
+    b.push(hinweis('cookie-flags', 'sicherheit', 'Cookies ohne Secure-Flag',
+      `${insecure.map((c) => c.name).join(', ')} wird auch über unverschlüsselte Verbindungen gesendet.`, 'Secure (und wo möglich HttpOnly, SameSite=Lax) setzen.'));
+  }
+
+  if (s.mixed.length) {
+    b.push(problem('mixed-content', 'sicherheit', 'mittel', 'Unverschlüsselte Inhalte auf https-Seite', s.mixed.slice(0, 5).join(', '), 'Alle Ressourcen über https laden.'));
+  }
+  return b;
+}

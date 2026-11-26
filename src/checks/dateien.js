@@ -1,0 +1,37 @@
+// Versehentlich öffentliche Dateien. Geprüft wird nur, ob die Datei mit typischem
+// Inhalt antwortet; gelesen werden höchstens die ersten 512 Bytes, nichts wird gespeichert.
+import { abrufen } from '../http.js';
+import { ok, problem, hinweis } from '../befund.js';
+
+export const KANDIDATEN = [
+  { pfad: '/.env', muster: /^\s*[A-Z][A-Z0-9_]{2,}\s*=/m, titel: '.env-Datei', schwere: 'hoch' },
+  { pfad: '/.env.local', muster: /^\s*[A-Z][A-Z0-9_]{2,}\s*=/m, titel: '.env.local-Datei', schwere: 'hoch' },
+  { pfad: '/.env.production', muster: /^\s*[A-Z][A-Z0-9_]{2,}\s*=/m, titel: '.env.production-Datei', schwere: 'hoch' },
+  { pfad: '/.git/HEAD', muster: /^ref: refs\/|^[0-9a-f]{40}\s*$/m, titel: 'Git-Verzeichnis', schwere: 'hoch' },
+  { pfad: '/.git/config', muster: /\[core\]/, titel: 'Git-Konfiguration', schwere: 'hoch' },
+  { pfad: '/.DS_Store', muster: /^\0\0\0\x01Bud1/, titel: '.DS_Store (Dateiliste)', schwere: 'niedrig', binaer: true },
+  { pfad: '/wp-config.php.bak', muster: /DB_PASSWORD|DB_NAME/, titel: 'WordPress-Konfigurations-Backup', schwere: 'hoch' },
+  { pfad: '/backup.sql', muster: /CREATE TABLE|INSERT INTO/i, titel: 'Datenbank-Backup', schwere: 'hoch' },
+  { pfad: '/.vscode/sftp.json', muster: /"password"|"host"/, titel: 'SFTP-Zugangsdaten (VS Code)', schwere: 'hoch' },
+];
+
+export async function pruefeDateien(url) {
+  const b = [];
+  const gefunden = [];
+  await Promise.all(KANDIDATEN.map(async (k) => {
+    const r = await abrufen(new URL(k.pfad, url.origin), { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
+    if (!r.ok || r.status !== 200) return;
+    if (k.muster.test(r.text)) gefunden.push(k);
+  }));
+  for (const k of gefunden) {
+    b.push(problem(`datei:${k.pfad}`, 'sicherheit', k.schwere, `Öffentlich abrufbar: ${k.titel}`,
+      `${url.origin}${k.pfad} liefert Inhalt mit typischem Aufbau. Der Inhalt wurde nicht gespeichert.`,
+      'Datei sofort vom Server entfernen und alle darin enthaltenen Zugangsdaten als kompromittiert betrachten und austauschen.'));
+  }
+  if (!gefunden.length) b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich', `${KANDIDATEN.length} Pfade geprüft.`));
+
+  const st = await abrufen(new URL('/.well-known/security.txt', url.origin), { maxBytes: 4096, folgen: true });
+  if (st.ok && st.status === 200 && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
+  else b.push(hinweis('security-txt', 'sicherheit', 'security.txt fehlt', 'Sicherheitsforscher finden keinen Meldeweg.', '/.well-known/security.txt mit Contact und Expires anlegen.'));
+  return b;
+}
