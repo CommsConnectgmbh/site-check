@@ -1,0 +1,44 @@
+[English](README.md) · **Deutsch**
+
+# site-check
+
+**Ein passiver Sicherheits- und Rechts-Check für Websites und Web-Apps, mit Schwerpunkt auf deutschen und EU-Regeln.**
+
+Er sieht sich eine Seite so an wie der Browser jedes Besuchers und meldet, was er findet, in zwei Gruppen:
+
+- **Sicherheit:** Weiterleitung auf HTTPS, Gültigkeit und Ablauf des Zertifikats, TLS-Version, HSTS, Content-Security-Policy, Schutz gegen Einbetten, `nosniff`, Referrer- und Permissions-Policy, Versionsangaben in Headern, öffentlich erreichbare `.env`-, `.git`- und Backup-Dateien, geheime Schlüssel im ausgelieferten HTML oder JavaScript (Stripe, Supabase `service_role`, GitHub, AWS, OpenAI, Anthropic, Resend, private Schlüssel …), Cookie-Flags, gemischte Inhalte, `security.txt`.
+- **Recht (DE/EU):** Tracking-Anfragen und Tracking-Cookies vor der Einwilligung (TDDDG § 25, DSGVO), Google Fonts von Google-Servern, Einbettungen ohne Zustimmung, fehlender Einwilligungs-Banner, verlinktes Impressum und seine Pflichtangaben (§ 5 DDG: Anschrift, E-Mail, Registereintrag, Vertretung, USt-IdNr.), veraltete Verweise auf das TMG oder die EU-Streitschlichtungsplattform (am 20.07.2025 eingestellt), verlinkte Datenschutzerklärung mit Kernangaben, genutzte Dienste, die in der Datenschutzerklärung fehlen.
+
+Die Ergebnisse sind Hinweise, keine Rechtsberatung.
+
+## Bewusst nur passiv
+
+site-check greift nichts an. Er probiert keine IDs, rät keine Login-Codes, öffnet keine Admin-Bereiche und liest keine Datenbanken. Solche Tests sind nur an eigenen oder freigegebenen Systemen zulässig und gehören deshalb nicht in dieses Werkzeug.
+
+Er schützt sich außerdem davor, gegen interne Netze missbraucht zu werden: nur öffentliche Domains auf Port 80/443, keine IP-Adressen, jede DNS-Antwort wird gegen private und reservierte Bereiche geprüft, und jede Verbindung (auch alle Anfragen des Prüf-Browsers) wird auf die geprüfte Adresse festgelegt. DNS-Rebinding funktioniert damit nicht.
+
+Seiten hinter einer Bot-Abfrage (Vercel, Cloudflare …) werden als **nicht prüfbar** gemeldet statt mit falschen Befunden.
+
+## Nutzung
+
+Voraussetzungen: Node.js 22+ und ein lokales Chrome oder Chromium.
+
+```bash
+git clone https://github.com/CommsConnectgmbh/site-check.git
+cd site-check && npm install
+node src/cli.js example.com                 # lesbarer Bericht
+node src/cli.js example.com --nur-probleme  # nur Probleme und Hinweise
+node src/cli.js example.com --json          # maschinenlesbar
+```
+
+Liegt Chrome nicht am macOS-Standardpfad, `CHROME_PFAD` setzen.
+
+## Tests
+
+```bash
+npm test
+```
+
+## Lizenz
+
+MIT © Comms Connect GmbH

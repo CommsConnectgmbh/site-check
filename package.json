@@ -1,11 +1,21 @@
 {
-  "name": "sicherheits-check",
+  "name": "site-check",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "description": "Passiver Sicherheits- und Rechts-Check für Websites und Web-Apps",
-  "bin": { "sicherheits-check": "src/cli.js" },
-  "scripts": { "test": "node --test test/" },
-  "dependencies": { "playwright-core": "1.59.1" },
-  "engines": { "node": ">=22" }
+  "description": "Passive security and compliance check for websites and web apps (DE/EU focus)",
+  "bin": {
+    "site-check": "src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "playwright-core": "1.59.1",
+    "undici": "^7.30.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

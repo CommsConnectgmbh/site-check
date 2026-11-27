@@ -96,3 +96,20 @@ test('Text und Punkte', () => {
   assert.equal(htmlZuText('<p>a&nbsp;b</p><script>x()</script><div>c&#64;d.de</div>'), 'a b\nc@d.de');
   assert.equal(punkte([{ status: 'problem', schwere: 'hoch' }, { status: 'hinweis' }, { status: 'ok' }]), 73);
 });
+
+test('Abruf: Host mit interner Auflösung wird nie kontaktiert', async () => {
+  const { abrufen } = await import('../src/http.js');
+  const r = await abrufen('https://rebind.example/', { aufloeser: async () => [{ address: '127.0.0.1' }] });
+  assert.equal(r.ok, false);
+  assert.match(r.fehler, /nicht öffentliche Adresse/);
+});
+
+test('Pinning: Lookup liefert nur die geprüfte Adresse, in beiden Aufrufformen', async () => {
+  const { gepinnterLookup } = await import('../src/http.js');
+  const lookup = gepinnterLookup('x.example', '93.184.216.34');
+  await new Promise((res) => lookup('x.example', { all: true }, (e, a) => { assert.equal(e, null); assert.deepEqual(a, [{ address: '93.184.216.34', family: 4 }]); res(); }));
+  await new Promise((res) => lookup('x.example', {}, (e, a, f) => { assert.equal(a, '93.184.216.34'); assert.equal(f, 4); res(); }));
+  await new Promise((res) => lookup('anders.example', {}, (e) => { assert.ok(e instanceof Error); res(); }));
+  const v6 = gepinnterLookup('y.example', '2606:4700::1111');
+  await new Promise((res) => v6('y.example', {}, (e, a, f) => { assert.equal(f, 6); res(); }));
+});

@@ -1,7 +1,7 @@
 // Lädt die Seite wie ein Besucher, ohne in den Cookie-Banner zu klicken, und hält fest,
 // was dabei an Dritte geht. Jede Anfrage wird gegen nicht öffentliche Ziele geprüft.
 import { chromium } from 'playwright-core';
-import { pruefeAufloesung } from '../ziel.js';
+import { abrufen } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 
 export const DRITTE = [
@@ -42,21 +42,33 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, chromePfad } = {}) 
     headless: true,
     executablePath: chromePfad || process.env.CHROME_PFAD || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   });
-  const erlaubt = new Map();
   const anfragen = [];
   const skripte = new Set();
   let mixed = [];
   try {
     const ctx = await browser.newContext({ locale: 'de-DE', userAgent: undefined, serviceWorkers: 'block' });
     const page = await ctx.newPage();
+    // Chrome holt nichts selbst aus dem Netz: Jede Anfrage läuft über den
+    // gepinnten Abruf (Zielprüfung, keine internen Adressen, kein Rebinding).
     await page.route('**/*', async (route) => {
-      const u = new URL(route.request().url());
+      const req = route.request();
+      const u = new URL(req.url());
       if (u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return route.abort();
-      if (!erlaubt.has(u.hostname)) {
-        erlaubt.set(u.hostname, pruefeAufloesung(u.hostname).then(() => true, () => false));
-      }
-      return (await erlaubt.get(u.hostname)) ? route.continue() : route.abort();
+      const kopf = { ...req.headers() };
+      for (const k of ['host', 'connection', 'content-length', 'accept-encoding']) delete kopf[k];
+      const r = await abrufen(u.href, {
+        methode: req.method(), folgen: false, binaer: true, maxBytes: 8_000_000, zeitlimitMs: 12_000,
+        kopfzeilen: kopf, koerper: req.postDataBuffer() ?? undefined,
+      });
+      if (!r.ok) return route.abort();
+      const headers = {};
+      r.headers.forEach((v, k) => {
+        if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)) headers[k] = v;
+      });
+      const cookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
+      if (cookies.length) headers['set-cookie'] = cookies.join('\n');
+      return route.fulfill({ status: r.status, headers, body: r.text });
     });
     page.on('request', (r) => {
       const u = new URL(r.url());

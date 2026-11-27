@@ -1,37 +1,67 @@
 // HTTP-Abruf mit Zeitlimit, Größenlimit und Zielprüfung bei jeder Weiterleitung.
-import { pruefeZiel } from './ziel.js';
+// Jede Verbindung wird auf die zuvor geprüfte IP-Adresse festgelegt (kein zweites
+// DNS-Auflösen), damit eine Domain nicht zwischen Prüfung und Abruf auf eine
+// interne Adresse umschalten kann (DNS-Rebinding).
+import { Agent, fetch as undiciFetch } from 'undici';
+import { normalisiere, pruefeAufloesung } from './ziel.js';
 
-export const USER_AGENT = 'Mozilla/5.0 (compatible; SicherheitsCheck/0.1; +https://comms-connect.de/sicherheits-check)';
+/** DNS-Lookup, der für genau diesen Host nur die geprüfte Adresse liefert. */
+export function gepinnterLookup(hostname, adresse) {
+  const family = adresse.includes(':') ? 6 : 4;
+  return (host, opts, cb) => {
+    if (host !== hostname) return cb(new Error(`Unerwarteter Host ${host}`));
+    if (opts && opts.all) return cb(null, [{ address: adresse, family }]);
+    return cb(null, adresse, family);
+  };
+}
+
+/** Agent, der für genau diesen Host nur die geprüfte Adresse verwendet. */
+export function gepinnterAgent(hostname, adresse) {
+  return new Agent({ connect: { lookup: gepinnterLookup(hostname, adresse) } });
+}
+
+export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';
 const MAX_WEITERLEITUNGEN = 5;
 
 /**
  * Ruft eine URL ab, folgt Weiterleitungen selbst (jede wird neu geprüft)
  * und liest höchstens maxBytes vom Inhalt.
  */
-export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser } = {}) {
+export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser, kopfzeilen = {}, koerper, binaer = false } = {}) {
   let aktuell = typeof url === 'string' ? new URL(url) : url;
   const kette = [];
   for (let i = 0; i <= MAX_WEITERLEITUNGEN; i++) {
-    await pruefeZiel(aktuell.href, aufloeser);
+    let adressen;
+    try {
+      normalisiere(aktuell.href);
+      adressen = await pruefeAufloesung(aktuell.hostname, aufloeser);
+    } catch (e) {
+      return { ok: false, fehler: e.message, url: aktuell.href, kette };
+    }
+    const agent = gepinnterAgent(aktuell.hostname, adressen[0]);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), zeitlimitMs);
     let res;
     try {
-      res = await fetch(aktuell, {
+      res = await undiciFetch(aktuell, {
         method: methode,
         redirect: 'manual',
         signal: ctrl.signal,
-        headers: { 'user-agent': USER_AGENT, accept: '*/*' },
+        dispatcher: agent,
+        headers: { 'user-agent': USER_AGENT, accept: '*/*', ...kopfzeilen },
+        body: koerper,
       });
     } catch (e) {
       clearTimeout(timer);
+      agent.close().catch(() => {});
       return { ok: false, fehler: e.name === 'AbortError' ? 'Zeitüberschreitung' : (e.cause?.code || e.message), url: aktuell.href, kette };
     }
     kette.push({ url: aktuell.href, status: res.status });
     const ort = res.headers.get('location');
     if (folgen && res.status >= 300 && res.status < 400 && ort) {
       clearTimeout(timer);
-      res.body?.cancel().catch(() => {});
+      await res.body?.cancel().catch(() => {});
+      agent.close().catch(() => {});
       aktuell = new URL(ort, aktuell);
       continue;
     }
@@ -52,9 +82,11 @@ export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeit
       } finally {
         reader.cancel().catch(() => {});
       }
-      text = Buffer.concat(teile.map((t) => Buffer.from(t))).subarray(0, maxBytes).toString('utf8');
+      const roh = Buffer.concat(teile.map((t) => Buffer.from(t))).subarray(0, maxBytes);
+      text = binaer ? roh : roh.toString('utf8');
     }
     clearTimeout(timer);
+    agent.close().catch(() => {});
     return { ok: true, status: res.status, headers: res.headers, text, url: aktuell.href, kette };
   }
   return { ok: false, fehler: 'Zu viele Weiterleitungen', url: aktuell.href, kette };

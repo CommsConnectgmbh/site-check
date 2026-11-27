@@ -1,0 +1,54 @@
+**English** · [Deutsch](README.de.md)
+
+# site-check
+
+**A passive security and compliance check for websites and web apps, with a focus on German and EU rules.**
+
+It looks at a site the way any visitor's browser does, and reports what it finds in two groups:
+
+- **Security:** HTTPS redirect, certificate validity and expiry, TLS version, HSTS, Content-Security-Policy, clickjacking protection, `nosniff`, Referrer- and Permissions-Policy, version leaks in headers, publicly reachable `.env` / `.git` / backup files, secret keys shipped in HTML or JavaScript (Stripe, Supabase `service_role`, GitHub, AWS, OpenAI, Anthropic, Resend, private keys …), cookie flags, mixed content, `security.txt`.
+- **Legal (DE/EU):** tracking requests and tracking cookies before consent (TDDDG § 25, GDPR), Google Fonts loaded from Google servers, embeds that load without consent, missing consent banner, imprint linked and its mandatory details (§ 5 DDG: address, e-mail, register entry, representative, VAT ID), outdated references to the TMG or the EU ODR platform (shut down on 20 July 2025), privacy policy linked and its core details, services in use that the privacy policy does not mention.
+
+The results are hints, not legal advice.
+
+## Passive only, by design
+
+site-check never attacks anything. It does not try IDs, guess login codes, open admin panels or read databases. Those tests are only legitimate on systems you own or are allowed to test, so they are not part of this tool.
+
+It also protects itself from being misused against internal networks: only public domains on ports 80/443, no IP addresses, every DNS answer is checked against private and reserved ranges, and every connection (including all requests of the headless browser) is pinned to the address that was checked, so DNS rebinding does not work.
+
+Sites behind a bot challenge (Vercel, Cloudflare …) are reported as **not checkable** instead of producing false findings.
+
+## Usage
+
+Requires Node.js 22+ and a local Chrome or Chromium.
+
+```bash
+git clone https://github.com/CommsConnectgmbh/site-check.git
+cd site-check && npm install
+node src/cli.js example.com                 # readable report
+node src/cli.js example.com --nur-probleme  # only problems and hints
+node src/cli.js example.com --json          # machine-readable
+```
+
+Set `CHROME_PFAD` if Chrome is not at the default macOS path.
+
+As a library:
+
+```js
+import { pruefe, punkte } from './src/pruefen.js';
+const result = await pruefe('example.com');
+console.log(punkte(result.befunde), result.befunde);
+```
+
+Every finding has `id`, `bereich` (`sicherheit` | `recht`), `schwere` (`hoch` | `mittel` | `niedrig` | `info`), `status` (`ok` | `problem` | `hinweis` | `nicht_pruefbar`), `titel`, `detail` and `tipp`. Found secrets are always masked.
+
+## Tests
+
+```bash
+npm test
+```
+
+## License
+
+MIT © Comms Connect GmbH

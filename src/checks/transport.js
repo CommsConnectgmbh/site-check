@@ -1,11 +1,19 @@
 // HTTPS-Weiterleitung, Zertifikat und HSTS.
 import tls from 'node:tls';
 import { abrufen } from '../http.js';
+import { pruefeAufloesung } from '../ziel.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 
-export function zertifikat(hostname, zeitlimitMs = 8000) {
+export async function zertifikat(hostname, zeitlimitMs = 8000) {
+  // Direkt mit der geprüften Adresse verbinden (SNI = Domain), kein zweites Auflösen.
+  let adresse;
+  try {
+    [adresse] = await pruefeAufloesung(hostname);
+  } catch (e) {
+    return { fehler: e.message };
+  }
   return new Promise((resolve) => {
-    const sock = tls.connect({ host: hostname, port: 443, servername: hostname, timeout: zeitlimitMs }, () => {
+    const sock = tls.connect({ host: adresse, port: 443, servername: hostname, timeout: zeitlimitMs }, () => {
       const cert = sock.getPeerCertificate();
       const autorisiert = sock.authorized;
       const fehler = sock.authorizationError ? String(sock.authorizationError) : null;
