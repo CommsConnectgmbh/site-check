@@ -33,6 +33,21 @@ export function normalisiere(eingabe) {
   return url;
 }
 
+/** Erweitert eine IPv6-Adresse auf 8 Hextets (Zahlen), inkl. eingebetteter IPv4-Schreibweise. */
+export function ipv6Hextets(ip) {
+  let x = ip.toLowerCase().split('%')[0];
+  const v4 = x.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4) {
+    const o = v4[2].split('.').map(Number);
+    x = `${v4[1]}${((o[0] << 8) | o[1]).toString(16)}:${((o[2] << 8) | o[3]).toString(16)}`;
+  }
+  const [kopf, rest] = x.split('::');
+  const a = kopf ? kopf.split(':') : [];
+  const b = rest !== undefined && rest !== '' ? rest.split(':') : [];
+  const fuell = rest !== undefined ? 8 - a.length - b.length : 0;
+  return [...a, ...Array(fuell).fill('0'), ...b].map((h) => parseInt(h || '0', 16));
+}
+
 /** true, wenn die IP in einem privaten, lokalen oder reservierten Bereich liegt. */
 export function istNichtOeffentlich(ip) {
   if (net.isIPv4(ip)) {
@@ -48,11 +63,23 @@ export function istNichtOeffentlich(ip) {
     );
   }
   if (net.isIPv6(ip)) {
-    const x = ip.toLowerCase();
-    if (x === '::' || x === '::1') return true;
-    const v4 = x.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (v4) return istNichtOeffentlich(v4[1]);
-    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(x) || x.startsWith('64:ff9b:') || x.startsWith('2001:db8');
+    const h = ipv6Hextets(ip);
+    if (h.length !== 8 || h.some((n) => Number.isNaN(n))) return true;
+    const v4 = (i) => `${h[i] >> 8}.${h[i] & 255}.${h[i + 1] >> 8}.${h[i + 1] & 255}`;
+    // ::, ::1, IPv4-kompatibel (::a.b.c.d) und IPv4-gemappt (::ffff:a.b.c.d, auch hex)
+    if (h.slice(0, 6).every((n) => n === 0)) return h[6] === 0 && h[7] <= 1 ? true : istNichtOeffentlich(v4(6));
+    if (h.slice(0, 5).every((n) => n === 0) && h[5] === 0xffff) return istNichtOeffentlich(v4(6));
+    // NAT64 (64:ff9b::/96 und 64:ff9b:1::/48) zeigt auf IPv4-Ziele: immer sperren
+    if (h[0] === 0x64 && h[1] === 0xff9b) return true;
+    if (h[0] === 0x2001 && h[1] === 0x0db8) return true; // Dokumentation
+    if (h[0] === 0x2002) return istNichtOeffentlich(v4(1)); // 6to4 bettet IPv4 ein
+    const erstes = h[0];
+    return (
+      (erstes & 0xfe00) === 0xfc00 || // fc00::/7 ULA
+      (erstes & 0xffc0) === 0xfe80 || // fe80::/10 link-local
+      (erstes & 0xffc0) === 0xfec0 || // fec0::/10 site-local (alt)
+      (erstes & 0xff00) === 0xff00    // ff00::/8 multicast
+    );
   }
   return true;
 }

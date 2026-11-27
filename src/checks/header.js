@@ -21,12 +21,22 @@ export function pruefeHeader(headers) {
     else b.push(ok('csp', 'sicherheit', 'Content-Security-Policy gesetzt'));
   }
 
-  const xfo = get('x-frame-options');
-  const fa = csp && /frame-ancestors/.test(csp);
-  if (!xfo && !fa) {
-    b.push(problem('clickjacking', 'sicherheit', 'niedrig', 'Schutz gegen Einbetten fehlt (Clickjacking)',
-      'Weder X-Frame-Options noch CSP frame-ancestors gesetzt.', "frame-ancestors 'self' in der CSP oder X-Frame-Options: SAMEORIGIN setzen."));
-  } else b.push(ok('clickjacking', 'sicherheit', 'Schutz gegen Einbetten aktiv'));
+  const xfo = (get('x-frame-options') || '').trim().toUpperCase();
+  const xfoWirksam = xfo === 'DENY' || xfo === 'SAMEORIGIN';
+  const fa = csp ? (csp.match(/frame-ancestors([^;]*)/i)?.[1] ?? null) : null;
+  // frame-ancestors schützt nur ohne Platzhalter und ohne beliebige Schemata.
+  const faWirksam = fa !== null && fa.trim() !== '' && !/(^|\s)(\*|https?:|data:|blob:)(\s|$)/i.test(fa);
+  if (fa !== null) {
+    if (faWirksam) b.push(ok('clickjacking', 'sicherheit', 'Schutz gegen Einbetten aktiv', `frame-ancestors${fa}`));
+    else b.push(problem('clickjacking', 'sicherheit', 'niedrig', 'Schutz gegen Einbetten wirkungslos',
+      `frame-ancestors${fa} erlaubt das Einbetten auf beliebigen Seiten (CSP hat Vorrang vor X-Frame-Options).`, "frame-ancestors 'self' setzen."));
+  } else if (xfoWirksam) {
+    b.push(ok('clickjacking', 'sicherheit', 'Schutz gegen Einbetten aktiv', `X-Frame-Options: ${xfo}`));
+  } else {
+    b.push(problem('clickjacking', 'sicherheit', 'niedrig', xfo ? 'Schutz gegen Einbetten wirkungslos' : 'Schutz gegen Einbetten fehlt (Clickjacking)',
+      xfo ? `X-Frame-Options: ${xfo} ist kein gültiger Wert.` : 'Weder X-Frame-Options noch CSP frame-ancestors gesetzt.',
+      "frame-ancestors 'self' in der CSP oder X-Frame-Options: SAMEORIGIN setzen."));
+  }
 
   if ((get('x-content-type-options') || '').toLowerCase() !== 'nosniff') {
     b.push(problem('nosniff', 'sicherheit', 'niedrig', 'X-Content-Type-Options fehlt', '', 'X-Content-Type-Options: nosniff setzen.'));

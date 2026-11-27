@@ -113,3 +113,34 @@ test('Pinning: Lookup liefert nur die geprüfte Adresse, in beiden Aufrufformen'
   const v6 = gepinnterLookup('y.example', '2606:4700::1111');
   await new Promise((res) => v6('y.example', {}, (e, a, f) => { assert.equal(f, 6); res(); }));
 });
+
+test('Impressum (Codex-Fall): ohne Straße, Registernummer und Namen kein Grün', () => {
+  const t = 'Beispiel GmbH, 10115 Berlin, info@example.org, Handelsregister, Geschäftsführer';
+  const p = pruefeImpressumText(t).find((x) => x.id === 'impressum-angaben');
+  assert.equal(p.status, 'problem');
+  for (const k of ['Straße und Hausnummer', 'Registernummer', 'Name der vertretungsberechtigten Person']) assert.match(p.detail, new RegExp(k));
+});
+
+test('Impressum: übliche Straßenformen werden erkannt', () => {
+  for (const s of ['Hauptstraße 1', 'Golfweg 12-14', 'Am Markt 3a', 'Marienplatz 8', 'Leopoldstr. 21']) {
+    const t = `Max Muster\n${s}\n80331 München\nE-Mail: a@b.de\nTel. 089 123456`;
+    assert.equal(pruefeImpressumText(t).filter((x) => x.status === 'problem').length, 0, s);
+  }
+});
+
+test('Clickjacking (Codex-Fall): Platzhalter und ungültige Werte sind kein Schutz', () => {
+  const h = (o) => pruefeHeader(new Headers(o)).find((b) => b.id === 'clickjacking');
+  assert.equal(h({ 'content-security-policy': "default-src 'self'; frame-ancestors *" }).status, 'problem');
+  assert.equal(h({ 'content-security-policy': "default-src 'self'; frame-ancestors https:" }).status, 'problem');
+  assert.equal(h({ 'x-frame-options': 'ALLOWALL' }).status, 'problem');
+  assert.equal(h({ 'content-security-policy': "frame-ancestors *", 'x-frame-options': 'DENY' }).status, 'problem');
+  assert.equal(h({ 'content-security-policy': "frame-ancestors 'self' https://partner.example" }).status, 'ok');
+  assert.equal(h({ 'x-frame-options': 'sameorigin' }).status, 'ok');
+});
+
+test('Schlüssel (Codex-Fall): Quelle wird ohne Parameter ausgegeben', async () => {
+  const { quelleOhneParameter } = await import('../src/checks/geheimnisse.js');
+  const key = `sk_live_${'b'.repeat(24)}`;
+  assert.equal(quelleOhneParameter(`https://x.de/app.js?token=${key}#frag`), 'https://x.de/app.js?…');
+  assert.ok(!quelleOhneParameter(`https://x.de/app.js?token=${key}`).includes(key));
+});

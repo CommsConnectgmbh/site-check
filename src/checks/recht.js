@@ -16,12 +16,17 @@ export function pruefeImpressumText(text) {
   const b = [];
   const t = text.replace(/ /g, ' ');
   const fehlt = [];
-  if (!/\b\d{5}\s+[A-ZÄÖÜ][\wäöüß.-]+|\b[A-Z]?-?\d{4}\s+[A-ZÄÖÜ][\wäöüß.-]+/.test(t)) fehlt.push('vollständige Anschrift (PLZ und Ort)');
+  if (!/\b\d{5}\s+[A-ZÄÖÜ][\wäöüß.-]+|\b[A-Z]?-?\d{4}\s+[A-ZÄÖÜ][\wäöüß.-]+/.test(t)) fehlt.push('Postleitzahl und Ort');
+  // Straße und Hausnummer: "Hauptstraße 1", "Golfweg 12-14", "Am Markt 3a", "Marienplatz 8"
+  const STRASSE = /([A-ZÄÖÜ][\wäöüß.-]*(straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt|steig|hof|park|chaussee|pfad|zeile|kai|berg|feld|garten|graben|anger)|\b(Am|An der|An den|Im|In der|Auf der|Auf dem|Zum|Zur|Unter den)\s+[A-ZÄÖÜ][\wäöüß-]+)\s+\d{1,4}\s?[a-zA-Z]?\b/;
+  if (!STRASSE.test(t)) fehlt.push('Straße und Hausnummer');
   if (!/[\w.+-]+(@|\s?\[at\]\s?|\s?\(at\)\s?)[\w-]+(\.|\s?\[dot\]\s?)[\w.]+/i.test(t)) fehlt.push('E-Mail-Adresse');
   const juristisch = /\b(GmbH|UG\b|AG\b|KG\b|OHG|GbR|e\.\s?K\.|e\.\s?V\.|mbH|SE\b|Ltd\.?|Inc\.?)/.test(t);
   if (juristisch) {
-    if (!/(HRB|HRA|Handelsregister|Registergericht|Amtsgericht|Firmenbuch|FN\s?\d|Vereinsregister|VR\s?\d)/i.test(t)) fehlt.push('Registereintrag (Registergericht und Nummer)');
-    if (!/(Geschäftsführ|vertreten durch|vertretungsberechtigt|Vorstand|Managing Director|Inhaber)/i.test(t)) fehlt.push('Vertretungsberechtigte Person (z. B. Geschäftsführer)');
+    if (!/(HRB|HRA|GnR|PR|VR)\s?:?\s?\d{2,7}|FN\s?\d{3,7}\s?[a-z]?|Firmenbuch(nummer)?:?\s?\w*\d/i.test(t)) fehlt.push('Registernummer (z. B. HRB 123456)');
+    if (!/(Registergericht|Amtsgericht|Handelsgericht|Firmenbuchgericht|Landesgericht)/i.test(t) && !/FN\s?\d/i.test(t)) fehlt.push('Registergericht');
+    // Name nach "Geschäftsführer/vertreten durch": mindestens zwei großgeschriebene Wörter
+    if (!/(Geschäftsführ\w*|vertreten durch|vertretungsberechtigt\w*|Vorstand|Managing Director|Inhaber\w*)\s*:?\s*(Dr\.\s|Prof\.\s)*[A-ZÄÖÜ][a-zäöüß]+(-[A-ZÄÖÜ][a-zäöüß]+)?\s+[A-ZÄÖÜ][a-zäöüß]+/.test(t)) fehlt.push('Name der vertretungsberechtigten Person');
   }
   if (fehlt.length) {
     b.push(problem('impressum-angaben', 'recht', 'mittel', 'Impressum: Pflichtangaben nicht erkennbar',

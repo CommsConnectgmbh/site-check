@@ -37,59 +37,90 @@ function eigeneDomain(host, ziel) {
   return basis(host) === basis(ziel);
 }
 
-export async function ladeSeite(url, { zeitlimitMs = 25_000, chromePfad } = {}) {
+const MAX_ANFRAGEN = 250;
+
+/** Ein Promise mit hartem Zeitlimit. */
+function mitFrist(promise, ms, meldung) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(meldung)), ms); })]).finally(() => clearTimeout(t));
+}
+
+export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, chromePfad, abruf = abrufen } = {}) {
   const browser = await chromium.launch({
     headless: true,
     executablePath: chromePfad || process.env.CHROME_PFAD || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    // Zweite Verteidigungslinie: Alles, was die Route unten nicht abfängt
+    // (Weiterleitungs-Folgeanfragen, Vorabrufe o. Ä.), läuft in einen toten Proxy.
+    proxy: { server: 'http://127.0.0.1:9', bypass: '<-loopback>' },
+    args: [
+      '--dns-prefetch-disable',
+      '--disable-background-networking',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ],
   });
   const anfragen = [];
   const skripte = new Set();
-  let mixed = [];
-  try {
-    const ctx = await browser.newContext({ locale: 'de-DE', userAgent: undefined, serviceWorkers: 'block' });
-    const page = await ctx.newPage();
-    // Chrome holt nichts selbst aus dem Netz: Jede Anfrage läuft über den
-    // gepinnten Abruf (Zielprüfung, keine internen Adressen, kein Rebinding).
-    await page.route('**/*', async (route) => {
+  const mixed = [];
+  let zaehler = 0;
+  const arbeit = (async () => {
+    const ctx = await browser.newContext({ locale: 'de-DE', serviceWorkers: 'block' });
+    // Für den ganzen Kontext (auch Popups und Frames): Chrome holt nichts selbst
+    // aus dem Netz, jede Anfrage läuft über den gepinnten Abruf. Weiterleitungen
+    // folgt der Abruf selbst (jede Station geprüft); Chrome sieht nur das Ergebnis.
+    await ctx.route('**/*', async (route) => {
       const req = route.request();
       const u = new URL(req.url());
       if (u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return route.abort();
+      if (++zaehler > MAX_ANFRAGEN) return route.abort();
       const kopf = { ...req.headers() };
       for (const k of ['host', 'connection', 'content-length', 'accept-encoding']) delete kopf[k];
-      const r = await abrufen(u.href, {
-        methode: req.method(), folgen: false, binaer: true, maxBytes: 8_000_000, zeitlimitMs: 12_000,
+      const r = await abruf(u.href, {
+        methode: req.method(), folgen: true, binaer: true, maxBytes: 8_000_000, zeitlimitMs: 12_000,
         kopfzeilen: kopf, koerper: req.postDataBuffer() ?? undefined,
       });
-      if (!r.ok) return route.abort();
+      if (!r.ok || (r.status >= 300 && r.status < 400)) return route.abort();
       const headers = {};
       r.headers.forEach((v, k) => {
-        if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)) headers[k] = v;
+        if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'location'].includes(k)) headers[k] = v;
       });
       const cookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
       if (cookies.length) headers['set-cookie'] = cookies.join('\n');
       return route.fulfill({ status: r.status, headers, body: r.text });
     });
-    page.on('request', (r) => {
-      const u = new URL(r.url());
-      anfragen.push({ host: u.hostname, typ: r.resourceType(), url: r.url() });
-      if (r.resourceType() === 'script') skripte.add(r.url());
-      if (url.protocol === 'https:' && u.protocol === 'http:') mixed.push(r.url());
+    await ctx.routeWebSocket(/.*/, (ws) => ws.close());
+    ctx.on('request', (r) => {
+      let u;
+      try { u = new URL(r.url()); } catch { return; }
+      if (u.protocol === 'data:' || u.protocol === 'blob:') return;
+      if (anfragen.length < 1000) anfragen.push({ host: u.hostname, typ: r.resourceType(), url: r.url() });
+      if (r.resourceType() === 'script' && skripte.size < 200) skripte.add(r.url());
+      if (url.protocol === 'https:' && u.protocol === 'http:' && mixed.length < 50) mixed.push(r.url());
     });
+    const page = await ctx.newPage();
     const antwort = await page.goto(url.href, { waitUntil: 'load', timeout: zeitlimitMs }).catch((e) => ({ fehler: e.message }));
     if (antwort?.fehler) return { fehler: antwort.fehler };
     await page.waitForTimeout(3500);
-    const daten = await page.evaluate(() => {
-      const links = [...document.querySelectorAll('a[href]')].map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
+    const daten = await mitFrist(page.evaluate(() => {
+      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
       const sichtbar = document.body ? document.body.innerText.slice(0, 20000) : '';
       return { links, text: sichtbar, html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
-    });
-    const cookies = await ctx.cookies();
+    }), 8000, 'Seite reagiert nicht (Skript blockiert die Auswertung)');
+    const cookies = await mitFrist(ctx.cookies(), 5000, 'Cookies nicht lesbar');
     const status = antwort?.status?.() ?? null;
-    const endUrl = page.url();
-    return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl, ...daten };
+    return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl: page.url(), ...daten };
+  })();
+  try {
+    return await mitFrist(arbeit, gesamtMs, 'Zeitüberschreitung beim Laden der Seite');
+  } catch (e) {
+    return { fehler: e.message };
   } finally {
-    await browser.close();
+    // Schließt den Browser auch dann, wenn die Seite in einer Endlosschleife hängt.
+    await mitFrist(browser.close(), 10_000, 'close').catch(() => {
+      try { browser.process?.()?.kill('SIGKILL'); } catch { /* bereits beendet */ }
+    });
+    arbeit.catch(() => {});
   }
 }
 
