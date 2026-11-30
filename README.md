@@ -53,3 +53,7 @@ npm test
 ## License
 
 MIT © Comms Connect GmbH
+
+### Serverless / custom Chromium
+
+`pruefe(domain, { chromePfad, chromeArgs })` accepts a Chromium binary path and extra launch flags (for example from `@sparticuz/chromium`). Flags that could change the network path (proxy, host resolver, remote debugging) are dropped: Chrome never talks to the network itself, every request goes through the pinned fetch. The total browser budget (`gesamtMs`) includes Chrome's start-up time.

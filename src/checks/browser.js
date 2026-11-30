@@ -40,26 +40,48 @@ function eigeneDomain(host, ziel) {
 
 const MAX_ANFRAGEN = 250;
 
+/**
+ * Zusätzliche Chrome-Startparameter der Umgebung (z. B. serverlose Chromium-Builds).
+ * Alles, was den Netzweg ändern könnte (Proxy, DNS-Auflösung, Fernsteuerung), wird verworfen:
+ * Chrome darf nie selbst ins Netz, jede Anfrage läuft über den gepinnten Abruf.
+ */
+export function zusatzArgs(args = []) {
+  const gesperrt = /^--(proxy|no-proxy|proxy-server|proxy-bypass-list|proxy-pac-url|host-resolver|host-rules|dns|remote-debugging|enable-features=.*(DnsOverHttps|AsyncDns))/i;
+  return (Array.isArray(args) ? args : []).filter((a) => typeof a === 'string' && !gesperrt.test(a));
+}
+
 /** Ein Promise mit hartem Zeitlimit. */
 function mitFrist(promise, ms, meldung) {
   let t;
   return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(meldung)), ms); })]).finally(() => clearTimeout(t));
 }
 
-export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, chromePfad, abruf = abrufen } = {}) {
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath: chromePfad || process.env.CHROME_PFAD || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    // Zweite Verteidigungslinie: Alles, was die Route unten nicht abfängt
-    // (Weiterleitungs-Folgeanfragen, Vorabrufe o. Ä.), läuft in einen toten Proxy.
-    proxy: { server: 'http://127.0.0.1:9', bypass: '<-loopback>' },
-    args: [
-      '--dns-prefetch-disable',
-      '--disable-background-networking',
-      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-      '--webrtc-ip-handling-policy=disable_non_proxied_udp',
-    ],
-  });
+export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, chromePfad, chromeArgs = [], abruf = abrufen } = {}) {
+  // gesamtMs gilt ab hier, also einschließlich Chrome-Start: in serverlosen
+  // Umgebungen ist der Start der langsamste Teil und darf das Limit nicht sprengen.
+  const beginn = Date.now();
+  let browser;
+  try {
+    browser = await chromium.launch({
+      timeout: gesamtMs,
+      headless: true,
+      executablePath: chromePfad || process.env.CHROME_PFAD || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      // Zweite Verteidigungslinie: Alles, was die Route unten nicht abfängt
+      // (Weiterleitungs-Folgeanfragen, Vorabrufe o. Ä.), läuft in einen toten Proxy.
+      proxy: { server: 'http://127.0.0.1:9', bypass: '<-loopback>' },
+      args: [
+        '--dns-prefetch-disable',
+        '--disable-background-networking',
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+        '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+        // Zusätzliche Startparameter der Umgebung (z. B. serverlose Chromium-Builds).
+        // Proxy und Route oben bleiben davon unberührt.
+        ...zusatzArgs(chromeArgs),
+      ],
+    });
+  } catch (e) {
+    return { fehler: `Prüf-Browser startet nicht: ${e.message}` };
+  }
   // Wird beim Schließen ausgelöst: noch wartende oder laufende Abrufe der Route enden dann sofort
   // und blockieren keine Plätze in der Host-Drosselung.
   const ende = new AbortController();
@@ -131,13 +153,13 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl: page.url(), abfrage: geblockt, ...daten };
   })();
   try {
-    return await mitFrist(arbeit, gesamtMs, 'Zeitüberschreitung beim Laden der Seite');
+    return await mitFrist(arbeit, Math.max(1000, gesamtMs - (Date.now() - beginn)), 'Zeitüberschreitung beim Laden der Seite');
   } catch (e) {
     return { fehler: e.message };
   } finally {
     ende.abort();
     // Schließt den Browser auch dann, wenn die Seite in einer Endlosschleife hängt.
-    await mitFrist(browser.close(), 10_000, 'close').catch(() => {
+    await mitFrist(browser.close(), 5_000, 'close').catch(() => {
       try { browser.process?.()?.kill('SIGKILL'); } catch { /* bereits beendet */ }
     });
     arbeit.catch(() => {});

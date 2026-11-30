@@ -43,3 +43,7 @@ npm test
 ## Lizenz
 
 MIT © Comms Connect GmbH
+
+### Serverlos / eigenes Chromium
+
+`pruefe(domain, { chromePfad, chromeArgs })` nimmt einen Chromium-Pfad und zusätzliche Startparameter an (zum Beispiel von `@sparticuz/chromium`). Parameter, die den Netzweg ändern könnten (Proxy, DNS-Auflösung, Fernsteuerung), werden verworfen: Chrome geht nie selbst ins Netz, jede Anfrage läuft über den gepinnten Abruf. Das Gesamtbudget des Browsers (`gesamtMs`) schließt den Chrome-Start ein.
