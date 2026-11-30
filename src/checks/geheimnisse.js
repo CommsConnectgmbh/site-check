@@ -72,7 +72,7 @@ export function quelleOhneParameter(href) {
   }
 }
 
-export async function pruefeGeheimnisse(url, html, weitereSkripte = []) {
+export async function pruefeGeheimnisse(url, html, weitereSkripte = [], { abruf = abrufen } = {}) {
   const quellen = [...new Set([...skriptQuellen(html, url.href), ...weitereSkripte.filter((s) => {
     try { return new URL(s).origin === url.origin; } catch { return false; }
   })])].slice(0, 60);
@@ -80,7 +80,7 @@ export async function pruefeGeheimnisse(url, html, weitereSkripte = []) {
   const unvollstaendig = [];
   const MAX = 3_000_000;
   await Promise.all(quellen.map(async (s) => {
-    const r = await abrufen(s, { maxBytes: MAX, zeitlimitMs: 12_000 });
+    const r = await abruf(s, { maxBytes: MAX, zeitlimitMs: 12_000 });
     if (!r.ok || r.status !== 200) { unvollstaendig.push(`${quelleOhneParameter(s)} (${r.ok ? `Status ${r.status}` : r.fehler})`); return; }
     if (Buffer.byteLength(r.text) >= MAX) unvollstaendig.push(`${quelleOhneParameter(s)} (nur die ersten 3 MB gelesen)`);
     treffer.push(...durchsuche(r.text, s));

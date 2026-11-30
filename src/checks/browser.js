@@ -59,6 +59,9 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       '--webrtc-ip-handling-policy=disable_non_proxied_udp',
     ],
   });
+  // Wird beim Schließen ausgelöst: noch wartende oder laufende Abrufe der Route enden dann sofort
+  // und blockieren keine Plätze in der Host-Drosselung.
+  const ende = new AbortController();
   const anfragen = [];
   const skripte = new Set();
   const mixed = [];
@@ -68,7 +71,8 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     // Für den ganzen Kontext (auch Popups und Frames): Chrome holt nichts selbst
     // aus dem Netz, jede Anfrage läuft über den gepinnten Abruf. Weiterleitungen
     // folgt der Abruf selbst (jede Station geprüft); Chrome sieht nur das Ergebnis.
-    await ctx.route('**/*', async (route) => {
+    // Fehler nach dem Schließen (Route schon erledigt) werden verschluckt.
+    await ctx.route('**/*', (route) => (async () => {
       const req = route.request();
       const u = new URL(req.url());
       if (u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
@@ -78,7 +82,7 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       for (const k of ['host', 'connection', 'content-length', 'accept-encoding']) delete kopf[k];
       const r = await abruf(u.href, {
         methode: req.method(), folgen: true, binaer: true, maxBytes: 8_000_000, zeitlimitMs: 12_000,
-        kopfzeilen: kopf, koerper: req.postDataBuffer() ?? undefined,
+        kopfzeilen: kopf, koerper: req.postDataBuffer() ?? undefined, signal: ende.signal,
       });
       if (!r.ok || (r.status >= 300 && r.status < 400)) return route.abort();
       const headers = {};
@@ -88,7 +92,7 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       const cookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
       if (cookies.length) headers['set-cookie'] = cookies.join('\n');
       return route.fulfill({ status: r.status, headers, body: r.text });
-    });
+    })().catch(() => {}));
     await ctx.routeWebSocket(/.*/, (ws) => ws.close());
     ctx.on('request', (r) => {
       let u;
@@ -116,6 +120,7 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
   } catch (e) {
     return { fehler: e.message };
   } finally {
+    ende.abort();
     // Schließt den Browser auch dann, wenn die Seite in einer Endlosschleife hängt.
     await mitFrist(browser.close(), 10_000, 'close').catch(() => {
       try { browser.process?.()?.kill('SIGKILL'); } catch { /* bereits beendet */ }

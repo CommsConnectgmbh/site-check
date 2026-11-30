@@ -15,11 +15,11 @@ export const KANDIDATEN = [
   { pfad: '/.vscode/sftp.json', muster: /"password"|"host"/, titel: 'SFTP-Zugangsdaten (VS Code)', schwere: 'hoch' },
 ];
 
-export async function pruefeDateien(url) {
+export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   const b = [];
   const gefunden = [];
   await Promise.all(KANDIDATEN.map(async (k) => {
-    const r = await abrufen(new URL(k.pfad, url.origin), { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
+    const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
     if (!r.ok || r.status !== 200) return;
     if (k.muster.test(r.text)) gefunden.push(k);
   }));
@@ -30,7 +30,7 @@ export async function pruefeDateien(url) {
   }
   if (!gefunden.length) b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich', `${KANDIDATEN.length} Pfade geprüft.`));
 
-  const st = await abrufen(new URL('/.well-known/security.txt', url.origin), { maxBytes: 4096, folgen: true });
+  const st = await abruf(new URL('/.well-known/security.txt', url.origin).href, { maxBytes: 4096, folgen: true });
   if (st.ok && st.status === 200 && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
   else b.push(hinweis('security-txt', 'sicherheit', 'security.txt fehlt', 'Sicherheitsforscher finden keinen Meldeweg.', '/.well-known/security.txt mit Contact und Expires anlegen.'));
   return b;

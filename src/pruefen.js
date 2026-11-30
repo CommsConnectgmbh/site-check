@@ -1,7 +1,8 @@
 // Führt alle passiven Prüfungen für eine Adresse aus.
 import { pruefeZiel } from './ziel.js';
 import { abrufen } from './http.js';
-import { pruefeTransport } from './checks/transport.js';
+import { pruefeTransport, zertifikat } from './checks/transport.js';
+import { erzeugeDrossel } from './drossel.js';
 import { pruefeHeader } from './checks/header.js';
 import { pruefeDateien } from './checks/dateien.js';
 import { pruefeGeheimnisse } from './checks/geheimnisse.js';
@@ -41,7 +42,7 @@ const ABFRAGE_TEXT = /Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt
 
 /** Liefert den lesbaren Text einer Unterseite oder { geblockt } bzw. null. Nie Text einer Abfrageseite. */
 async function textVon(url, optionen) {
-  const r = await abrufen(url, { maxBytes: 1_500_000 });
+  const r = await optionen.abruf(url, { maxBytes: 1_500_000 });
   if (r.ok && botSchutz(r)) return { geblockt: botSchutz(r) };
   if (r.ok && r.status === 200) {
     const t = htmlZuText(r.text);
@@ -54,12 +55,23 @@ async function textVon(url, optionen) {
   return { text: s.text };
 }
 
+/**
+ * optionen: abruf (Standard: gepinnter Abruf), aufloeser, zertifikat (Abruf des TLS-Zertifikats),
+ * drosselung ({ gleichzeitig, abstandMs, maxWarteMs }) sowie Browser-Optionen für ladeSeite.
+ */
 export async function pruefe(eingabe, optionen = {}) {
-  const url = await pruefeZiel(eingabe);
+  const url = await pruefeZiel(eingabe, optionen.aufloeser);
   const start = Date.now();
   const befunde = [];
+  // Alle Anfragen an denselben Host laufen gedrosselt (auch die des Prüf-Browsers),
+  // damit die Prüfung die Bot-Abfrage nicht selbst auslöst.
+  const drossel = erzeugeDrossel(optionen.drosselung);
+  const abruf = drossel.umhuelle(optionen.abruf || abrufen);
+  const zertifikatHolen = (host) => drossel.mit(host, () => (optionen.zertifikat || zertifikat)(host)).catch((e) => ({ fehler: e.message }));
+  optionen = { ...optionen, abruf };
+  const ctx = { abruf, zertifikatHolen };
 
-  const haupt = await abrufen(url, { maxBytes: 2_000_000 });
+  const haupt = await abruf(url.href, { maxBytes: 2_000_000 });
   if (!haupt.ok) {
     return { url: url.href, befunde: [nichtPruefbar('erreichbar', 'sicherheit', 'Seite erreichbar', haupt.fehler)], dauerMs: Date.now() - start };
   }
@@ -67,7 +79,7 @@ export async function pruefe(eingabe, optionen = {}) {
 
   const schutz = botSchutz(haupt);
   if (schutz) {
-    const transport = await pruefeTransport(endUrl);
+    const transport = await pruefeTransport(endUrl, ctx);
     return {
       url: endUrl.href,
       titel: '',
@@ -83,14 +95,14 @@ export async function pruefe(eingabe, optionen = {}) {
   }
 
   const [transport, dateien, seite] = await Promise.all([
-    pruefeTransport(endUrl),
-    pruefeDateien(endUrl),
+    pruefeTransport(endUrl, ctx),
+    pruefeDateien(endUrl, ctx),
     ladeSeite(endUrl, optionen),
   ]);
   befunde.push(...transport, ...pruefeHeader(haupt.headers), ...dateien);
 
   const html = seite.fehler ? haupt.text : seite.html;
-  befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || []));
+  befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || [], ctx));
   befunde.push(...werteBrowserAus(endUrl, seite));
 
   const browserGeblockt = !seite.fehler && ABFRAGE_TEXT.test(`${seite.titel}\n${(seite.text || '').slice(0, 3000)}`);

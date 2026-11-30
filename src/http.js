@@ -27,7 +27,7 @@ const MAX_WEITERLEITUNGEN = 5;
  * Ruft eine URL ab, folgt Weiterleitungen selbst (jede wird neu geprüft)
  * und liest höchstens maxBytes vom Inhalt.
  */
-export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser, kopfzeilen = {}, koerper, binaer = false } = {}) {
+export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser, kopfzeilen = {}, koerper, binaer = false, signal } = {}) {
   let aktuell = typeof url === 'string' ? new URL(url) : url;
   const kette = [];
   for (let i = 0; i <= MAX_WEITERLEITUNGEN; i++) {
@@ -41,6 +41,11 @@ export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeit
     const agent = gepinnterAgent(aktuell.hostname, adressen[0]);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), zeitlimitMs);
+    // Externer Abbruch (z. B. Prüf-Browser geschlossen) beendet auch diesen Abruf.
+    const abbruch = () => ctrl.abort();
+    if (signal?.aborted) ctrl.abort();
+    signal?.addEventListener('abort', abbruch, { once: true });
+    const ende = () => { clearTimeout(timer); signal?.removeEventListener('abort', abbruch); agent.close().catch(() => {}); };
     let res;
     try {
       res = await undiciFetch(aktuell, {
@@ -52,16 +57,15 @@ export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeit
         body: koerper,
       });
     } catch (e) {
-      clearTimeout(timer);
-      agent.close().catch(() => {});
-      return { ok: false, fehler: e.name === 'AbortError' ? 'Zeitüberschreitung' : (e.cause?.code || e.message), url: aktuell.href, kette };
+      ende();
+      const fehler = signal?.aborted ? 'Abgebrochen' : e.name === 'AbortError' ? 'Zeitüberschreitung' : (e.cause?.code || e.message);
+      return { ok: false, fehler, url: aktuell.href, kette };
     }
     kette.push({ url: aktuell.href, status: res.status });
     const ort = res.headers.get('location');
     if (folgen && res.status >= 300 && res.status < 400 && ort) {
-      clearTimeout(timer);
       await res.body?.cancel().catch(() => {});
-      agent.close().catch(() => {});
+      ende();
       aktuell = new URL(ort, aktuell);
       continue;
     }
@@ -85,8 +89,7 @@ export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeit
       const roh = Buffer.concat(teile.map((t) => Buffer.from(t))).subarray(0, maxBytes);
       text = binaer ? roh : roh.toString('utf8');
     }
-    clearTimeout(timer);
-    agent.close().catch(() => {});
+    ende();
     return { ok: true, status: res.status, headers: res.headers, text, url: aktuell.href, kette };
   }
   return { ok: false, fehler: 'Zu viele Weiterleitungen', url: aktuell.href, kette };

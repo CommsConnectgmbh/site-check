@@ -25,12 +25,12 @@ export async function zertifikat(hostname, zeitlimitMs = 8000) {
   });
 }
 
-export async function pruefeTransport(url, { jetzt = Date.now() } = {}) {
+export async function pruefeTransport(url, { jetzt = Date.now(), abruf = abrufen, zertifikatHolen = zertifikat } = {}) {
   const b = [];
   const host = url.hostname;
 
   // http -> https
-  const http = await abrufen(`http://${host}/`, { methode: 'GET', maxBytes: 1000, folgen: false });
+  const http = await abruf(`http://${host}/`, { methode: 'GET', maxBytes: 1000, folgen: false });
   if (!http.ok) {
     b.push(nichtPruefbar('https-weiterleitung', 'sicherheit', 'Weiterleitung von http auf https', `http nicht erreichbar (${http.fehler}).`));
   } else {
@@ -45,7 +45,7 @@ export async function pruefeTransport(url, { jetzt = Date.now() } = {}) {
   }
 
   // Zertifikat
-  const z = await zertifikat(host);
+  const z = await zertifikatHolen(host);
   if (z.fehler && !z.cert) {
     b.push(problem('zertifikat', 'sicherheit', 'hoch', 'HTTPS-Verbindung fehlgeschlagen', z.fehler, 'Gültiges TLS-Zertifikat einrichten.'));
   } else if (!z.autorisiert) {
