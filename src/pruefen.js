@@ -12,21 +12,10 @@ import {
   IMPRESSUM_TEXT, IMPRESSUM_HREF, DATENSCHUTZ_TEXT, DATENSCHUTZ_HREF,
 } from './checks/recht.js';
 import { nichtPruefbar } from './befund.js';
+import { htmlZuText } from './text.js';
 import { botSchutz, istAbfrageText, abfrageGrund } from './abfrage.js';
 
-export function htmlZuText(html) {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#64;|&commat;/g, '@')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n\s*\n+/g, '\n')
-    .trim();
-}
-
+export { htmlZuText };
 export { botSchutz };
 
 /** Liefert den lesbaren Text einer Unterseite oder { geblockt } bzw. null. Nie Text einer Abfrageseite. */

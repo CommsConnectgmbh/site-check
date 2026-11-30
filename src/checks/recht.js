@@ -1,6 +1,7 @@
 // Impressum (§ 5 DDG) und Datenschutzerklärung: Vorhandensein und typische Pflichtangaben.
 // Das sind automatische Hinweise, keine Rechtsberatung.
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
+import { normalisiereText } from '../text.js';
 
 const IMPRESSUM_TEXT = /^(impressum|imprint|legal notice|anbieterkennzeichnung|rechtliche hinweise)$/i;
 const IMPRESSUM_HREF = /\/(impressum|imprint|legal-notice|legal)(\/|$|\.|\?|#)/i;
@@ -12,21 +13,49 @@ export function findeLink(links, textRe, hrefRe) {
   return (sauber.find((l) => textRe.test(l.text.replace(/\s+/g, ' ').trim())) || sauber.find((l) => hrefRe.test(new URL(l.href).pathname + '/')))?.href || null;
 }
 
+// Straße und Hausnummer mit typischer Endung: "Hauptstraße 1", "Golfweg 12-14", "Am Markt 3a", "Marienplatz 8"
+const STRASSE = /([A-ZÄÖÜ][\wäöüß.-]*(straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt|steig|hof|park|chaussee|pfad|zeile|kai|berg|feld|garten|graben|anger)|\b(Am|An der|An den|Im|In der|Auf der|Auf dem|Zum|Zur|Unter den)\s+[A-ZÄÖÜ][\wäöüß-]+)\s+\d{1,4}\s?[a-zA-Z]?\b/;
+// Straßen ohne Endung ("Tal 30", "Neuer Wall 10", "Zeil 5") nur im Anschriftblock: Name und Hausnummer
+// unmittelbar vor PLZ und Ort (nächste Zeile oder nach Komma). Postfächer zählen nicht.
+const STRASSE_VOR_PLZ = /(?:^|\n|, ?)(?!(?:Postfach|Postbox|PO Box|HRB|HRA|Tel|Telefon|Fax|Fon|Mobil|USt|Nr)\b)([A-ZÄÖÜ][\wäöüß.'-]*(?: [A-ZÄÖÜa-zäöüß][\wäöüß.'-]*){0,3}) (\d{1,4} ?[a-zA-Z]?(?: ?[-–/] ?\d{1,4} ?[a-zA-Z]?)?)(?:\n|, ?)(?:D-|A-|CH-)?\d{4,5} [A-ZÄÖÜ]/;
+
+const VERTRETUNG = /(geschäftsführ[a-zäöüß]*|vertreten durch|vertretungsberechtigt[a-zäöüß]*|vorstand|vorstände|managing directors?|inhaber(?:in)?|komplementär(?:in)?)/gi;
+// Wörter zwischen Bezeichnung und Name ("Vertreten durch den Geschäftsführer (CEO): …")
+const FUELLWORT = /^(?:[\s:,;–-]+|\([^)\n]{0,40}\)|(?:den|die|der|des|dem|unsere[nr]?|ihre[nr]?|seine[nr]?|und|sowie|alleinige[nr]?|einzelvertretungsberechtigte[nr]?|geschäftsführende[nr]?|persönlich|haftende[nr]?|vertreten|durch|Geschäftsführ[a-zäöüß]*|Gesellschafter(?:in|innen)?|Vorstand|Vorstände|Vorsitzende[nr]?|CEO|CFO|CTO|Inhaber(?:in)?|Managing|Directors?|Komplementär(?:in)?)(?![\wäöüß]))/i;
+const NAMENSWORT = "[A-ZÄÖÜ][a-zäöüßéèáàëïçø'’]+(?:-[A-ZÄÖÜ][a-zäöüßéèáàëïçø'’]+)?";
+const NAME = new RegExp(`^(?:(?:Dr|Prof|Dipl\\.-[A-Za-z]+)\\.? ?)*(${NAMENSWORT})(?: (?:${NAMENSWORT}|[A-ZÄÖÜ]\\.|von|van|de|der|den|zu|di|da|le|la|du|ten|ter)){0,4} (${NAMENSWORT})(?![\\wäöüß])`);
+const KEIN_NAME = /^(Handelsregister|Registergericht|Registernummer|Amtsgericht|Handelsgericht|Umsatzsteuer\S*|Ust\S*|Steuernummer|Telefon|Tel|Fax|Kontakt|Anschrift|Postanschrift|Adresse|Sitz|Verantwortlich\S*|Inhalt\S*|Datenschutz\S*|Impressum|Haftung\S*|Hinweis\S*|Angaben|Gemäß|Nach|Registereintrag|Eintragung|Internet|Website|Webseite|Mail|E-Mail)$/i;
+
+/** true, wenn hinter einer Vertretungs-Bezeichnung ein Personenname steht (auch über Zeilen oder Tags getrennt). */
+export function vertretungMitName(t) {
+  for (const m of t.matchAll(VERTRETUNG)) {
+    let rest = t.slice(m.index + m[0].length, m.index + m[0].length + 160);
+    for (let i = 0; i < 10; i++) {
+      const f = rest.match(FUELLWORT);
+      if (!f || !f[0]) break;
+      rest = rest.slice(f[0].length);
+    }
+    const n = rest.match(NAME);
+    if (!n || KEIN_NAME.test(n[1]) || KEIN_NAME.test(n[2])) continue;
+    return true;
+  }
+  return false;
+}
+
 export function pruefeImpressumText(text) {
   const b = [];
-  const t = text.replace(/ /g, ' ');
+  // Sichtbarer Text, normalisiert (geschützte Leerzeichen, weiche Trennstriche, Unicode-Formen)
+  const t = normalisiereText(text);
   const fehlt = [];
   if (!/\b\d{5}\s+[A-ZÄÖÜ][\wäöüß.-]+|\b[A-Z]?-?\d{4}\s+[A-ZÄÖÜ][\wäöüß.-]+/.test(t)) fehlt.push('Postleitzahl und Ort');
-  // Straße und Hausnummer: "Hauptstraße 1", "Golfweg 12-14", "Am Markt 3a", "Marienplatz 8"
-  const STRASSE = /([A-ZÄÖÜ][\wäöüß.-]*(straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt|steig|hof|park|chaussee|pfad|zeile|kai|berg|feld|garten|graben|anger)|\b(Am|An der|An den|Im|In der|Auf der|Auf dem|Zum|Zur|Unter den)\s+[A-ZÄÖÜ][\wäöüß-]+)\s+\d{1,4}\s?[a-zA-Z]?\b/;
-  if (!STRASSE.test(t)) fehlt.push('Straße und Hausnummer');
+  if (!STRASSE.test(t) && !STRASSE_VOR_PLZ.test(t)) fehlt.push('Straße und Hausnummer');
   if (!/[\w.+-]+(@|\s?\[at\]\s?|\s?\(at\)\s?)[\w-]+(\.|\s?\[dot\]\s?)[\w.]+/i.test(t)) fehlt.push('E-Mail-Adresse');
   const juristisch = /\b(GmbH|UG\b|AG\b|KG\b|OHG|GbR|e\.\s?K\.|e\.\s?V\.|mbH|SE\b|Ltd\.?|Inc\.?)/.test(t);
   if (juristisch) {
     if (!/(HRB|HRA|GnR|PR|VR)\s?:?\s?\d{2,7}|FN\s?\d{3,7}\s?[a-z]?|Firmenbuch(nummer)?:?\s?\w*\d/i.test(t)) fehlt.push('Registernummer (z. B. HRB 123456)');
     if (!/(Registergericht|Amtsgericht|Handelsgericht|Firmenbuchgericht|Landesgericht)/i.test(t) && !/FN\s?\d/i.test(t)) fehlt.push('Registergericht');
-    // Name nach "Geschäftsführer/vertreten durch": mindestens zwei großgeschriebene Wörter
-    if (!/(Geschäftsführ\w*|vertreten durch|vertretungsberechtigt\w*|Vorstand|Managing Director|Inhaber\w*)\s*:?\s*(Dr\.\s|Prof\.\s)*[A-ZÄÖÜ][a-zäöüß]+(-[A-ZÄÖÜ][a-zäöüß]+)?\s+[A-ZÄÖÜ][a-zäöüß]+/.test(t)) fehlt.push('Name der vertretungsberechtigten Person');
+    // Vor- und Nachname hinter "Geschäftsführer/Vertreten durch …"; Feldnamen zählen nicht als Name
+    if (!vertretungMitName(t)) fehlt.push('Name der vertretungsberechtigten Person');
   }
   if (fehlt.length) {
     b.push(problem('impressum-angaben', 'recht', 'mittel', 'Impressum: Pflichtangaben nicht erkennbar',
@@ -51,8 +80,9 @@ export function pruefeImpressumText(text) {
   return b;
 }
 
-export function pruefeDatenschutzText(text, erkannteDienste = []) {
+export function pruefeDatenschutzText(roh, erkannteDienste = []) {
   const b = [];
+  const text = normalisiereText(roh);
   const fehlt = [];
   if (!/(Verantwortliche|Verantwortlicher|verantwortliche Stelle|controller)/i.test(text)) fehlt.push('Verantwortlicher');
   if (!/(Auskunft|Berichtigung|Löschung|Widerspruch|Art\.\s?15)/i.test(text)) fehlt.push('Betroffenenrechte');
