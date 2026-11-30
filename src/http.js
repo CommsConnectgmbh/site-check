@@ -61,7 +61,7 @@ export const beginntMitHtmlMarkup = (inhalt) => beginntMitMarkup(inhalt)
 
 /**
  * Ist der Inhalt ein SVG-Dokument? Das Wurzelelement muss <svg> sein; davor sind nur Leerraum/BOM,
- * eine XML-Deklaration, Kommentare und ein SVG-Doctype erlaubt. Eine HTML-Seite mit eingebettetem
+ * XML-Deklaration und Processing Instructions, Kommentare und ein SVG-Doctype erlaubt. Eine HTML-Seite mit eingebettetem
  * SVG-Icon ist damit kein SVG-Dokument.
  */
 export function istSvgDokument(inhalt) {
@@ -70,7 +70,7 @@ export function istSvgDokument(inhalt) {
   for (;;) {
     const vorher = t;
     t = t.replace(/^\s+/, '')
-      .replace(/^<\?xml[\s\S]*?\?>/i, '')
+      .replace(/^<\?[A-Za-z_][\s\S]*?\?>/, '') // XML-Deklaration und andere Processing Instructions
       .replace(/^<!--[\s\S]*?-->/, '')
       // Doctype auch mit internem Subset ([...] darf „>“ enthalten)
       .replace(/^<!DOCTYPE\s+svg\b(?:[^>\[]|\[[^\]]*\])*>/i, '');

@@ -245,6 +245,9 @@ test('Codex Runde 6: <svg-error> ist kein SVG (auch nicht über bildMasse), Doct
   const mitSubset = '<!DOCTYPE svg [<!ENTITY label "Test">]><svg xmlns="http://www.w3.org/2000/svg"><text>&label;</text></svg>';
   assert.equal(istSvgDokument(mitSubset), true);
   assert.equal(bildMasse(Buffer.from(mitSubset))?.typ, 'SVG');
+  // Codex Runde 7: Processing Instruction im Prolog
+  assert.equal(istSvgDokument('<?xml version="1.0"?>\n<?AdobeSVGViewer save="snapshot"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>'), true);
+  assert.equal(istSvgDokument('<?php echo 1; ?><html><svg/></html>'), false);
   const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.svg"></head><body>x</body></html>';
   const s = await rangeServer({ 'ziel.test/og.svg': { body: unecht, typ: 'image/svg+xml' } });
   try {
