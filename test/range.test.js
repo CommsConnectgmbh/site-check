@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Agent } from 'undici';
-import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup, istSvgDokument, siehtBinaerAus } from '../src/http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup, istSvgDokument } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
-import { pruefeVorschau, bildMasse } from '../src/checks/vorschau.js';
+import { pruefeVorschau, bildMasse, bitmapSignatur } from '../src/checks/vorschau.js';
 
 const aufloeser = async () => [{ address: '93.184.216.34', family: 4 }];
 
@@ -278,6 +278,30 @@ test('Freigabe (Astra, Runde 2): Klartext-Fehlerantwort mit image/svg+xml oder i
     assert.notEqual((await og('/d.avif')).titel, 'Vorschaubild ist kein Bild');
     assert.notEqual((await og('/e.svg')).titel, 'Vorschaubild ist kein Bild');
   } finally { await s.schliessen(); }
-  assert.equal(siehtBinaerAus('Not Found'), false);
-  assert.equal(siehtBinaerAus(avif), true);
+});
+
+test('Codex Runde 9: Steuerbytes oder UTF-16-HTML sind kein Bild; UTF-16-SVG und weitere Bitmap-Signaturen werden erkannt', async () => {
+  const html = (pfad) => `<!doctype html><html><head><title>T</title><meta property="og:image" content="${pfad}"></head><body>x</body></html>`;
+  const utf16le = (t) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(t, 'utf16le')]);
+  const svg16 = utf16le('<?xml version="1.0" encoding="UTF-16"?><svg xmlns="http://www.w3.org/2000/svg"/>');
+  const s = await rangeServer({
+    'ziel.test/ansi.png': { body: '\u001b[31mNot Found\u001b[0m', typ: 'image/png' },
+    'ziel.test/html16.png': { body: utf16le('<html><body>Not Found</body></html>'), typ: 'image/png' },
+    'ziel.test/svg16.svg': { body: svg16, typ: 'image/svg+xml' },
+  });
+  try {
+    const og = async (pfad) => (await pruefeVorschau(new URL('http://ziel.test/'), html(pfad), '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
+    assert.equal((await og('/ansi.png')).titel, 'Vorschaubild ist kein Bild');
+    assert.equal((await og('/html16.png')).titel, 'Vorschaubild ist kein Bild');
+    assert.notEqual((await og('/svg16.svg')).titel, 'Vorschaubild ist kein Bild');
+  } finally { await s.schliessen(); }
+  assert.equal(istSvgDokument(svg16), true);
+  const be = Buffer.from('<svg/>', 'utf16le').swap16();
+  assert.equal(istSvgDokument(Buffer.concat([Buffer.from([0xfe, 0xff]), be])), true);
+  assert.equal(bitmapSignatur(Buffer.from('BM\0\0\0\0\0\0\0\0\0\0\0\0', 'latin1')), 'BMP');
+  assert.equal(bitmapSignatur(Buffer.from([0, 0, 1, 0, 1, 0])), 'ICO');
+  assert.equal(bitmapSignatur(Buffer.from('II*\0', 'latin1')), 'TIFF');
+  assert.equal(bitmapSignatur(Buffer.from([0xff, 0x0a, 0, 0])), 'JPEG XL');
+  assert.equal(bitmapSignatur(Buffer.from('Not Found')), null);
+  assert.equal(bitmapSignatur(Buffer.from('\u001b[31mNot Found')), null);
 });

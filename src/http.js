@@ -65,7 +65,17 @@ export const beginntMitHtmlMarkup = (inhalt) => beginntMitMarkup(inhalt)
  * SVG-Icon ist damit kein SVG-Dokument.
  */
 export function istSvgDokument(inhalt) {
-  let t = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt).toString('utf8') : String(inhalt || '');
+  let t;
+  if (Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array) {
+    const b = Buffer.from(inhalt);
+    // UTF-16 mit BOM (LE: FF FE, BE: FE FF), sonst UTF-8
+    if (b[0] === 0xff && b[1] === 0xfe) t = b.subarray(2).toString('utf16le');
+    else if (b[0] === 0xfe && b[1] === 0xff) {
+      const gerade = Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1))); // Kopie, gerade Länge
+      t = gerade.swap16().toString('utf16le');
+    }
+    else t = b.toString('utf8');
+  } else t = String(inhalt || '');
   t = t.replace(/^\uFEFF/, '');
   for (;;) {
     const vorher = t;
@@ -77,13 +87,6 @@ export function istSvgDokument(inhalt) {
     if (t === vorher) break;
   }
   return /^<svg[\s>\/]/i.test(t);
-}
-
-/** Enthält der Anfang Steuerbytes (wie jedes Bitmap-Format), ist der Inhalt binär und kein Klartext. */
-export function siehtBinaerAus(inhalt) {
-  const b = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 512)) : Buffer.from(String(inhalt || '').slice(0, 512), 'utf8');
-  for (const x of b) if (x < 0x09 || (x > 0x0d && x < 0x20) || x === 0x7f) return true;
-  return false;
 }
 
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';

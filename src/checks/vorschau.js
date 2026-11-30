@@ -2,7 +2,7 @@
 // Gelesen wird das ausgelieferte HTML, denn Vorschau-Dienste führen kein JavaScript aus.
 // Das Bild wird nur über den gepinnten, geprüften Abruf geholt und höchstens die ersten
 // 64 KB gelesen: genug für Typ und Maße, nie das ganze Bild.
-import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, istSvgDokument, siehtBinaerAus } from '../http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, istSvgDokument } from '../http.js';
 import { normalisiere } from '../ziel.js';
 import { befund, ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
@@ -111,6 +111,19 @@ export async function pruefeVorschau(seitenUrl, rohHtml, browserHtml = '', { abr
   return b;
 }
 
+/** Weitere Bitmap-Formate an ihrer Signatur (ohne Maße). */
+export function bitmapSignatur(inhalt) {
+  const b = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 32)) : Buffer.alloc(0);
+  if (b.length < 4) return null;
+  const ascii = (von, bis) => b.subarray(von, bis).toString('latin1');
+  if (b.length >= 12 && ascii(4, 8) === 'ftyp' && /^(avif|avis|heic|heix|heim|heis|hevc|mif1|msf1)$/.test(ascii(8, 12))) return 'AVIF/HEIF';
+  if (ascii(0, 2) === 'BM' && b.length >= 14) return 'BMP';
+  if (b[0] === 0 && b[1] === 0 && (b[2] === 1 || b[2] === 2) && b[3] === 0) return 'ICO';
+  if ((ascii(0, 4) === 'II*\0') || (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0 && b[3] === 0x2a)) return 'TIFF';
+  if ((b[0] === 0xff && b[1] === 0x0a) || (b.length >= 12 && b.readUInt32BE(0) === 12 && ascii(4, 8) === 'JXL ')) return 'JPEG XL';
+  return null;
+}
+
 async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   const titel = 'Vorschaubild (og:image)';
   const kaputt = (detail) => problem('og-image', 'vorschau', 'niedrig', 'Vorschaubild nicht abrufbar', detail,
@@ -136,13 +149,13 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   const masse = bildMasse(r.text);
   // Ohne erkennbare Bildsignatur: Bild nur, wenn der Typ ein Bild nennt und der Inhalt nicht mit
   // Markup beginnt (Ausnahme: als SVG deklariert, das ist selbst Markup).
-  // Bild ist nur, was als Bild erkannt wird: bildMasse erkennt PNG/JPEG/GIF/WebP und echte
-  // SVG-Dokumente (Wurzel <svg>). Ohne Signatur zählt ein image/*-Typ (außer SVG) nur, wenn der
-  // Inhalt binär ist (andere Bitmap-Formate); Klartext oder HTML (z. B. „Not Found“) ist nie ein Bild,
-  // auch nicht mit image/svg+xml oder image/png im Header.
+  // Bild ist nur, was an seiner Signatur als Bild erkannt wird: bildMasse (PNG/JPEG/GIF/WebP und
+  // echte SVG-Dokumente mit Wurzel <svg>) oder weitere Bitmap-Formate (AVIF/HEIC, BMP, ICO, TIFF,
+  // JPEG XL). Ohne Signatur ist ein Inhalt nie ein Bild, egal welcher Typ im Header steht
+  // (z. B. „Not Found“ als image/png oder image/svg+xml).
   const markup = !masse && beginntMitMarkup(r.text);
-  const binaerOhneSignatur = !masse && typHeader.startsWith('image/') && typHeader !== 'image/svg+xml' && !markup && siehtBinaerAus(r.text);
-  if (!masse && !binaerOhneSignatur) {
+  const weitereSignatur = !masse ? bitmapSignatur(r.text) : null;
+  if (!masse && !weitereSignatur) {
     return problem('og-image', 'vorschau', 'niedrig', 'Vorschaubild ist kein Bild',
       markup
         ? `${url.href.slice(0, 160)} liefert eine HTML-Seite statt eines Bildes (z. B. eine Fehlerseite).`
@@ -152,7 +165,7 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   const hoehe = masse?.hoehe || og.hoehe;
   const groesse = gesamtGroesse(r.headers);
   const teile = [
-    masse?.typ || typHeader,
+    masse?.typ || weitereSignatur || typHeader,
     breite && hoehe ? `${breite}×${hoehe} px${masse?.breite ? '' : ' (laut og:image:width/height)'}` : 'Maße nicht ermittelbar',
     groesse ? `${Math.round(groesse / 1024)} KB` : null,
   ].filter(Boolean);
