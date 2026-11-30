@@ -2,7 +2,7 @@
 // Inhalt antwortet. Angefragt wird nur der Anfang (Range), ausgewertet und behalten werden
 // höchstens 512 Bytes, danach wird die Verbindung abgebrochen; nichts wird gespeichert.
 // Datenminimierung: Eine echte Geheimdatei kann Daten Dritter enthalten (z. B. backup.sql).
-import { abrufen, geliefert, beginntMitMarkup } from '../http.js';
+import { abrufen, geliefert, beginntMitMarkup, beginntMitHtmlMarkup } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
 
@@ -33,7 +33,8 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
     // eine HTML-Abfrageseite passt ohnehin auf keines der Muster.
     const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
     if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
-    if (geliefert(r)) { if (k.muster.test(r.text)) gefunden.push(k); return; }
+    // Eine HTML-Seite (Fehlerseite, Hilfe-Text mit „DB_PASSWORD“ o. Ä.) ist nie die gesuchte Datei.
+    if (geliefert(r)) { if (!(k.binaer ? false : beginntMitHtmlMarkup(r.text)) && k.muster.test(r.text)) gefunden.push(k); return; }
     // Fehler, 416, 5xx, 429 u. Ä.: keine Aussage möglich, also kein „geprüft“.
     if (!r.ok || !nichtOeffentlich(r.status)) unklar.push({ pfad: k.pfad, grund: r.ok ? `Status ${r.status}` : r.fehler });
   }));

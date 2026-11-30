@@ -135,7 +135,8 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   const masse = bildMasse(r.text);
   // Ohne erkennbare Bildsignatur: Bild nur, wenn der Typ ein Bild nennt und der Inhalt nicht mit
   // Markup beginnt (Ausnahme: als SVG deklariert, das ist selbst Markup).
-  const markup = typHeader !== 'image/svg+xml' && beginntMitMarkup(r.text);
+  const istSvg = typHeader === 'image/svg+xml' && /<svg[\s>]/i.test(Buffer.isBuffer(r.text) ? r.text.toString('latin1') : String(r.text || ''));
+  const markup = !istSvg && beginntMitMarkup(r.text);
   if (!masse && (!typHeader.startsWith('image/') || markup)) {
     return problem('og-image', 'vorschau', 'niedrig', 'Vorschaubild ist kein Bild',
       markup

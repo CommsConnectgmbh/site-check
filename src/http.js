@@ -49,9 +49,15 @@ export function gesamtGroesse(headers) {
  * Tags weiter hinten (etwa in einem #-Kommentar einer security.txt) zählen bewusst nicht.
  */
 export function beginntMitMarkup(inhalt) {
-  const anfang = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 64)).toString('utf8') : String(inhalt || '').slice(0, 64);
-  return /^[\s\uFEFF]*</.test(anfang);
+  const text = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt).toString('latin1') : String(inhalt || '');
+  // Erstes Zeichen nach beliebig viel Leerraum/BOM (der Inhalt ist durch maxBytes begrenzt).
+  const m = text.match(/^(?:\s|\uFEFF|\u00EF\u00BB\u00BF)*([\s\S])/);
+  return !!m && m[1] === '<';
 }
+
+/** Beginnt ein Inhalt mit Markup, das kein PHP-Quelltext ist (z. B. eine HTML-Fehlerseite)? */
+export const beginntMitHtmlMarkup = (inhalt) => beginntMitMarkup(inhalt)
+  && !/^(?:\s|\uFEFF|\u00EF\u00BB\u00BF)*<\?php/i.test(Buffer.isBuffer(inhalt) ? Buffer.from(inhalt).toString('latin1') : String(inhalt || ''));
 
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';
 const MAX_WEITERLEITUNGEN = 5;

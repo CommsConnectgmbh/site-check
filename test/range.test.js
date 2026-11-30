@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Agent } from 'undici';
-import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup } from '../src/http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
 import { pruefeVorschau } from '../src/checks/vorschau.js';
 
@@ -182,4 +182,41 @@ test('Datei-Proben: einzelne unklare Antwort (unter der Hälfte) bleibt grün, n
   let m = 0;
   const halb = async () => ({ ok: true, status: m++ < 5 ? 503 : 404, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
   assert.equal((await pruefeDateien(new URL('http://ziel.test/'), { abruf: halb })).find((x) => x.id === 'dateien').status, 'nicht_pruefbar');
+});
+
+test('Codex Runde 4: beliebig viel Leerraum vor HTML, SVG-Typ ohne SVG, HTML-Hilfeseite mit DB_PASSWORD', async () => {
+  const viel = ' '.repeat(3000) + '\n'.repeat(500);
+  assert.equal(beginntMitMarkup(viel + '<html><body>x</body></html>'), true);
+  assert.equal(beginntMitMarkup(Buffer.from(viel + '<html>')), true);
+  assert.equal(beginntMitHtmlMarkup('<?php\ndefine(\'DB_PASSWORD\', \'x\');'), false);
+  assert.equal(beginntMitHtmlMarkup('  <!doctype html><p>DB_PASSWORD eintragen</p>'), true);
+  const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.svg"></head><body>x</body></html>';
+  const hilfe = '<!doctype html><html><body><p>Tragen Sie DB_PASSWORD und DB_NAME ein.</p></body></html>';
+  const s = await rangeServer({
+    'ziel.test/og.svg': { body: '<html><body>404 Not Found</body></html>', typ: 'image/svg+xml' },
+    'ziel.test/wp-config.php.bak': { body: hilfe, typ: 'text/html' },
+    'ziel.test/.well-known/security.txt': { body: viel + '<html><body>\nContact: x@y.test\n</body></html>', typ: 'text/plain' },
+  });
+  try {
+    const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
+    assert.equal(og.titel, 'Vorschaubild ist kein Bild');
+    const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
+    assert.equal(b.find((x) => x.id === 'datei:/wp-config.php.bak'), undefined, 'Hilfeseite ist kein Fund');
+    assert.equal(b.find((x) => x.id === 'security-txt').titel, 'security.txt fehlt');
+  } finally { await s.schliessen(); }
+});
+
+test('Codex Runde 4 Gegenprobe: echtes SVG-Vorschaubild und echtes wp-config-Backup werden weiter erkannt', async () => {
+  const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.svg"></head><body>x</body></html>';
+  const s = await rangeServer({
+    'ziel.test/og.svg': { body: '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"></svg>', typ: 'image/svg+xml' },
+    'ziel.test/wp-config.php.bak': { body: "<?php\ndefine('DB_NAME', 'wp');\ndefine('DB_PASSWORD', 'geheim');\n", typ: 'application/octet-stream' },
+  });
+  try {
+    const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
+    assert.notEqual(og.titel, 'Vorschaubild ist kein Bild');
+    assert.notEqual(og.status, 'problem');
+    const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
+    assert.equal(b.find((x) => x.id === 'datei:/wp-config.php.bak')?.status, 'problem');
+  } finally { await s.schliessen(); }
 });
