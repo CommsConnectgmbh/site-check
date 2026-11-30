@@ -2,7 +2,7 @@
 // Inhalt antwortet. Angefragt wird nur der Anfang (Range), ausgewertet und behalten werden
 // höchstens 512 Bytes, danach wird die Verbindung abgebrochen; nichts wird gespeichert.
 // Datenminimierung: Eine echte Geheimdatei kann Daten Dritter enthalten (z. B. backup.sql).
-import { abrufen, geliefert } from '../http.js';
+import { abrufen, geliefert, siehtNachHtmlAus } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
 
@@ -18,17 +18,25 @@ export const KANDIDATEN = [
   { pfad: '/.vscode/sftp.json', muster: /"password"|"host"/, titel: 'SFTP-Zugangsdaten (VS Code)', schwere: 'hoch' },
 ];
 
+// Antworten, die eindeutig „nicht öffentlich“ bedeuten: Weiterleitungen (werden nicht verfolgt)
+// und Ablehnungen (4xx). Ausnahmen ohne Aussage über die Datei: 408 Zeitüberschreitung,
+// 416 Bereich nicht erfüllbar (z. B. leere Datei), 425 und 429 (Drosselung).
+const OHNE_AUSSAGE = new Set([408, 416, 425, 429]);
+const nichtOeffentlich = (status) => [301, 302, 303, 307, 308].includes(status) || (status >= 400 && status < 500 && !OHNE_AUSSAGE.has(status));
+
 export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   const b = [];
   const gefunden = [];
   const geblockt = [];
+  const unklar = [];
   await Promise.all(KANDIDATEN.map(async (k) => {
     // Nur die ersten 512 Bytes. Eine Bot-Abfrage erkennt botSchutz an Status und Headern;
     // eine HTML-Abfrageseite passt ohnehin auf keines der Muster.
     const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
     if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
-    if (!geliefert(r)) return;
-    if (k.muster.test(r.text)) gefunden.push(k);
+    if (geliefert(r)) { if (k.muster.test(r.text)) gefunden.push(k); return; }
+    // Fehler, 416, 5xx, 429 u. Ä.: keine Aussage möglich, also kein „geprüft“.
+    if (!r.ok || !nichtOeffentlich(r.status)) unklar.push(r.ok ? `Status ${r.status}` : r.fehler);
   }));
   for (const k of gefunden) {
     b.push(problem(`datei:${k.pfad}`, 'sicherheit', k.schwere, `Öffentlich abrufbar: ${k.titel}`,
@@ -37,11 +45,21 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   }
   if (geblockt.length) {
     b.push(nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', `${geblockt.length} von ${KANDIDATEN.length} Pfaden nicht prüfbar: ${abfrageGrund(geblockt[0])}`));
-  } else if (!gefunden.length) b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich', `${KANDIDATEN.length} Pfade geprüft.`));
+  } else if (!gefunden.length) {
+    const gruende = [...new Set(unklar)].slice(0, 3).join(', ');
+    // Wie beim Punktwert: Ist die Hälfte oder mehr unklar, gibt es kein Grün.
+    if (unklar.length * 2 >= KANDIDATEN.length) {
+      b.push(nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', `${unklar.length} von ${KANDIDATEN.length} Pfaden ohne eindeutige Antwort (${gruende}).`));
+    } else {
+      b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich',
+        unklar.length ? `${KANDIDATEN.length - unklar.length} von ${KANDIDATEN.length} Pfaden eindeutig geprüft; ${unklar.length} ohne eindeutige Antwort (${gruende}).` : `${KANDIDATEN.length} Pfade geprüft.`));
+    }
+  }
 
   const st = await abruf(new URL('/.well-known/security.txt', url.origin).href, { maxBytes: 4096, folgen: true });
   if (st.ok && botSchutz(st)) b.push(nichtPruefbar('security-txt', 'sicherheit', 'security.txt', abfrageGrund(botSchutz(st))));
-  else if (geliefert(st) && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
+  // RFC 9116: Klartext. Eine HTML-Seite (z. B. Fehlerseite mit „Contact:“ im Text) zählt nicht.
+  else if (geliefert(st) && !/text\/html/i.test(st.headers.get('content-type') || '') && !siehtNachHtmlAus(st.text) && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
   else b.push(hinweis('security-txt', 'sicherheit', 'security.txt fehlt', 'Sicherheitsforscher finden keinen Meldeweg.', '/.well-known/security.txt mit Contact und Expires anlegen.'));
   return b;
 }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Agent } from 'undici';
-import { abrufen, geliefert, gesamtGroesse } from '../src/http.js';
+import { abrufen, geliefert, gesamtGroesse, siehtNachHtmlAus } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
 import { pruefeVorschau } from '../src/checks/vorschau.js';
 
@@ -59,7 +59,9 @@ test('Range: geliefert() wertet 200 und 206 als geliefert, sonst nicht', () => {
 
 test('Range: gesamtGroesse() liest bei 206 die Gesamtgröße aus Content-Range', () => {
   assert.equal(gesamtGroesse(new Headers({ 'content-range': 'bytes 0-65535/240000', 'content-length': '65536' })), 240000);
-  assert.equal(gesamtGroesse(new Headers({ 'content-range': 'bytes 0-65535/*', 'content-length': '65536' })), 65536);
+  // Unbekannte oder ungültige Gesamtangabe: Größe unbekannt, nie die Teilgröße.
+  assert.equal(gesamtGroesse(new Headers({ 'content-range': 'bytes 0-65535/*', 'content-length': '65536' })), null);
+  assert.equal(gesamtGroesse(new Headers({ 'content-range': 'garbage/123', 'content-length': '65536' })), null);
   assert.equal(gesamtGroesse(new Headers({ 'content-length': '1234' })), 1234);
   assert.equal(gesamtGroesse(new Headers({})), null);
 });
@@ -108,4 +110,62 @@ test('Range: og:image auf eine Fehlerseite (206 mit HTML) ist kein Bild und nie 
     assert.equal(og.status, 'problem');
     assert.equal(og.titel, 'Vorschaubild ist kein Bild');
   } finally { await s.schliessen(); }
+});
+
+test('Range: siehtNachHtmlAus() erkennt HTML-Seiten, aber nicht Klartext oder SVG', () => {
+  assert.equal(siehtNachHtmlAus(FEHLERSEITE), true);
+  assert.equal(siehtNachHtmlAus(Buffer.from('\uFEFF  <html lang="de"><body>x</body></html>')), true);
+  assert.equal(siehtNachHtmlAus(SECURITY_TXT), false);
+  assert.equal(siehtNachHtmlAus('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), false);
+});
+
+test('security.txt: HTML-Fehlerseite (206) mit einer Zeile „Contact:“ gilt nicht als vorhanden', async () => {
+  const seite = '<!DOCTYPE html><html><body>\nContact: support@ziel.test\n</body></html>';
+  for (const typ of ['text/html', 'text/plain']) {
+    const s = await rangeServer({ 'ziel.test/.well-known/security.txt': { body: seite, typ } });
+    try {
+      const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
+      assert.equal(b.find((x) => x.id === 'security-txt').titel, 'security.txt fehlt', typ);
+    } finally { await s.schliessen(); }
+  }
+});
+
+test('og:image: HTML-Fehlerseite (206) mit falschem Typ image/png ist kein Bild', async () => {
+  const s = await rangeServer({ 'ziel.test/og.png': { body: FEHLERSEITE, typ: 'image/png' } });
+  try {
+    const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.png"></head><body>x</body></html>';
+    const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
+    assert.equal(og.status, 'problem');
+    assert.equal(og.titel, 'Vorschaubild ist kein Bild');
+    assert.match(og.detail, /HTML-Seite/);
+  } finally { await s.schliessen(); }
+});
+
+test('Datei-Proben: 416, 5xx oder Fehler ergeben kein „keine Geheimdateien“, sondern „nicht prüfbar“', async () => {
+  const antwort = (status) => async () => ({ ok: true, status, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
+  for (const status of [416, 500, 429]) {
+    const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: antwort(status) });
+    const d = b.find((x) => x.id === 'dateien');
+    assert.equal(d.status, 'nicht_pruefbar', `Status ${status}`);
+    assert.match(d.detail, new RegExp(`Status ${status}`));
+  }
+  const fehler = async () => ({ ok: false, fehler: 'Zeitüberschreitung', url: 'http://ziel.test/x', kette: [] });
+  assert.equal((await pruefeDateien(new URL('http://ziel.test/'), { abruf: fehler })).find((x) => x.id === 'dateien').status, 'nicht_pruefbar');
+  // Eindeutige Antworten (404, 403, 406, 410, Weiterleitung) bleiben „geprüft“.
+  for (const status of [404, 403, 406, 410, 308]) {
+    const d = (await pruefeDateien(new URL('http://ziel.test/'), { abruf: antwort(status) })).find((x) => x.id === 'dateien');
+    assert.equal(d.status, 'ok', `Status ${status}`);
+  }
+});
+
+test('Datei-Proben: einzelne unklare Antwort (unter der Hälfte) bleibt grün, nennt sie aber im Detail', async () => {
+  let n = 0;
+  const abruf = async () => ({ ok: true, status: n++ === 0 ? 416 : 404, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
+  const d = (await pruefeDateien(new URL('http://ziel.test/'), { abruf })).find((x) => x.id === 'dateien');
+  assert.equal(d.status, 'ok');
+  assert.match(d.detail, /8 von 9 Pfaden eindeutig geprüft; 1 ohne eindeutige Antwort \(Status 416\)/);
+  // Ab der Hälfte unklar: nicht prüfbar.
+  let m = 0;
+  const halb = async () => ({ ok: true, status: m++ < 5 ? 503 : 404, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
+  assert.equal((await pruefeDateien(new URL('http://ziel.test/'), { abruf: halb })).find((x) => x.id === 'dateien').status, 'nicht_pruefbar');
 });

@@ -28,12 +28,24 @@ export function gepinnterAgent(hostname, adresse) {
  */
 export const geliefert = (r) => !!r?.ok && (r.status === 200 || r.status === 206);
 
-/** Gesamtgröße einer Antwort in Bytes: bei 206 aus Content-Range („bytes 0-511/12345“), sonst Content-Length. */
+/**
+ * Gesamtgröße einer Antwort in Bytes. Bei Content-Range („bytes 0-511/12345“) zählt nur die
+ * Gesamtangabe; ist sie unbekannt („/*“) oder ungültig, ist die Größe unbekannt (null), denn
+ * Content-Length beschreibt dann nur den Teil. Ohne Content-Range gilt Content-Length.
+ */
 export function gesamtGroesse(headers) {
-  const bereich = headers?.get?.('content-range') || '';
-  const m = bereich.match(/\/(\d+)\s*$/);
-  if (m) return Number(m[1]);
+  const bereich = headers?.get?.('content-range');
+  if (bereich != null) {
+    const m = String(bereich).trim().match(/^bytes\s+\d+-\d+\/(\d+)$/i);
+    return m ? Number(m[1]) : null;
+  }
   return Number(headers?.get?.('content-length')) || null;
+}
+
+/** Sieht ein Inhalt wie eine HTML-Seite aus (z. B. eine Fehlerseite statt der erwarteten Datei)? */
+export function siehtNachHtmlAus(inhalt) {
+  const anfang = (Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 512)).toString('utf8') : String(inhalt || '').slice(0, 512)).replace(/^\uFEFF/, '');
+  return /^\s*(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>])/i.test(anfang);
 }
 
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';

@@ -2,7 +2,7 @@
 // Gelesen wird das ausgelieferte HTML, denn Vorschau-Dienste führen kein JavaScript aus.
 // Das Bild wird nur über den gepinnten, geprüften Abruf geholt und höchstens die ersten
 // 64 KB gelesen: genug für Typ und Maße, nie das ganze Bild.
-import { abrufen, geliefert, gesamtGroesse } from '../http.js';
+import { abrufen, geliefert, gesamtGroesse, siehtNachHtmlAus } from '../http.js';
 import { normalisiere } from '../ziel.js';
 import { befund, ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
@@ -133,9 +133,12 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
 
   const typHeader = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const masse = bildMasse(r.text);
-  if (!typHeader.startsWith('image/') && !masse) {
+  // Ohne erkennbare Bildsignatur: Bild nur, wenn der Typ ein Bild nennt UND der Inhalt keine HTML-Seite ist.
+  if (!masse && (!typHeader.startsWith('image/') || siehtNachHtmlAus(r.text))) {
     return problem('og-image', 'vorschau', 'niedrig', 'Vorschaubild ist kein Bild',
-      `${url.href.slice(0, 160)} liefert ${typHeader || 'keinen Inhaltstyp'} statt eines Bildes.`, 'og:image auf eine Bilddatei (JPEG, PNG oder WebP) zeigen lassen.');
+      siehtNachHtmlAus(r.text)
+        ? `${url.href.slice(0, 160)} liefert eine HTML-Seite statt eines Bildes (z. B. eine Fehlerseite).`
+        : `${url.href.slice(0, 160)} liefert ${typHeader || 'keinen Inhaltstyp'} statt eines Bildes.`, 'og:image auf eine Bilddatei (JPEG, PNG oder WebP) zeigen lassen.');
   }
   const breite = masse?.breite || og.breite;
   const hoehe = masse?.hoehe || og.hoehe;
