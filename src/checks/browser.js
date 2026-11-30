@@ -111,11 +111,20 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     const antwort = await page.goto(url.href, { waitUntil: 'load', timeout: zeitlimitMs }).catch((e) => ({ fehler: e.message }));
     if (antwort?.fehler) return { fehler: antwort.fehler };
     await page.waitForTimeout(3500);
-    const daten = await mitFrist(page.evaluate(() => {
+    const auslesen = () => mitFrist(page.evaluate(() => {
       const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
       const sichtbar = document.body ? document.body.innerText.slice(0, 20000) : '';
       return { links, text: sichtbar, html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
     }), 8000, 'Seite reagiert nicht (Skript blockiert die Auswertung)');
+    let daten;
+    try {
+      daten = await auslesen();
+    } catch (e) {
+      // Die Seite hat während des Auslesens selbst navigiert (Skript-Weiterleitung): einmal neu auslesen.
+      if (!/context was destroyed|navigat/i.test(e.message)) throw e;
+      await page.waitForLoadState('load', { timeout: 5000 }).catch(() => {});
+      daten = await auslesen();
+    }
     const cookies = await mitFrist(ctx.cookies(), 5000, 'Cookies nicht lesbar');
     const status = antwort?.status?.() ?? null;
     const geblockt = abfrage || (istAbfrageText(daten.titel, daten.text) ? 'Browser-Abfrage' : null);

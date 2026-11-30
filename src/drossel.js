@@ -17,7 +17,7 @@ export function erzeugeDrossel({ gleichzeitig = 2, abstandMs = 150, maxWarteMs =
   const hosts = new Map();
   const zustand = (host) => {
     let z = hosts.get(host);
-    if (!z) { z = { aktiv: 0, warte: [], naechsterStart: 0, maxAktiv: 0 }; hosts.set(host, z); }
+    if (!z) { z = { aktiv: 0, warte: [], letzterStart: 0, tor: Promise.resolve(), maxAktiv: 0 }; hosts.set(host, z); }
     return z;
   };
 
@@ -55,18 +55,24 @@ export function erzeugeDrossel({ gleichzeitig = 2, abstandMs = 150, maxWarteMs =
       z.aktiv--;
       weiter(z);
     };
-    // Abstand zwischen zwei Starts: Startzeit reservieren, dann warten.
-    const jetzt = Date.now();
-    const start = Math.max(jetzt, z.naechsterStart);
-    z.naechsterStart = start + abstandMs;
+    // Abstand zwischen zwei tatsächlichen Starts: Starts laufen nacheinander durch ein Tor,
+    // gemessen wird ab dem echten letzten Start (verspätete Timer verkürzen den Abstand nicht).
+    const vorher = z.tor;
+    let oeffne;
+    z.tor = new Promise((r) => { oeffne = r; });
     try {
-      if (start - jetzt > 0) {
-        if (Date.now() - beginn + (start - jetzt) > maxWarteMs) throw new WarteFehler('Zeitüberschreitung (Warteschlange)');
-        await schlaf(start - jetzt, signal);
+      await vorher;
+      const rest = z.letzterStart + abstandMs - Date.now();
+      if (rest > 0) {
+        if (Date.now() - beginn + rest > maxWarteMs) throw new WarteFehler('Zeitüberschreitung (Warteschlange)');
+        await schlaf(rest, signal);
       }
+      z.letzterStart = Date.now();
     } catch (e) {
       freigabe();
       throw e;
+    } finally {
+      oeffne();
     }
     z.maxAktiv = Math.max(z.maxAktiv, z.aktiv);
     return freigabe;

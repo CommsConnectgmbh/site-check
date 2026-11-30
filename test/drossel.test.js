@@ -13,7 +13,6 @@ test('Drossel: höchstens 2 gleichzeitig pro Host, Mindestabstand zwischen Start
       aufrufe.push({ host: new URL(href).hostname, t: performance.now() });
       return server.abruf(href, o);
     });
-    const t0 = Date.now();
     const ergebnisse = await Promise.all([
       ...Array.from({ length: 8 }, (_, i) => abruf(`https://a.test/${i}`)),
       abruf('https://b.test/x'),
@@ -23,9 +22,9 @@ test('Drossel: höchstens 2 gleichzeitig pro Host, Mindestabstand zwischen Start
     const starts = aufrufe.filter((s) => s.host === 'a.test').map((s) => s.t).sort((x, y) => x - y);
     assert.equal(starts.length, 8);
     for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 38, `Abstand ${starts[i] - starts[i - 1]} ms`);
-    // b.test musste nicht auf a.test warten
-    const b = server.stat.starts.find((s) => s.host === 'b.test').t;
-    assert.ok(b - t0 < 200, `b.test wartete ${b - t0} ms`);
+    // b.test stand nicht in der Schlange von a.test: Start vor dem dritten a.test-Start
+    const b = aufrufe.find((s) => s.host === 'b.test').t;
+    assert.ok(b < starts[2], 'b.test musste auf a.test warten');
   } finally {
     await server.schliessen();
   }
