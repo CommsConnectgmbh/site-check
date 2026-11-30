@@ -2,7 +2,7 @@
 // Inhalt antwortet. Angefragt wird nur der Anfang (Range), ausgewertet und behalten werden
 // höchstens 512 Bytes, danach wird die Verbindung abgebrochen; nichts wird gespeichert.
 // Datenminimierung: Eine echte Geheimdatei kann Daten Dritter enthalten (z. B. backup.sql).
-import { abrufen, geliefert, siehtNachHtmlAus } from '../http.js';
+import { abrufen, geliefert, beginntMitMarkup } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
 
@@ -59,8 +59,8 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
 
   const st = await abruf(new URL('/.well-known/security.txt', url.origin).href, { maxBytes: 4096, folgen: true });
   if (st.ok && botSchutz(st)) b.push(nichtPruefbar('security-txt', 'sicherheit', 'security.txt', abfrageGrund(botSchutz(st))));
-  // RFC 9116: Klartext. Eine HTML-Seite (z. B. Fehlerseite mit „Contact:“ im Text) zählt nicht.
-  else if (geliefert(st) && !/text\/html/i.test(st.headers.get('content-type') || '') && !siehtNachHtmlAus(st.text) && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
+  // RFC 9116: Klartext. Markup (z. B. HTML-Fehlerseite mit „Contact:“ im Text) zählt nicht.
+  else if (geliefert(st) && !/text\/html/i.test(st.headers.get('content-type') || '') && !beginntMitMarkup(st.text) && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
   else b.push(hinweis('security-txt', 'sicherheit', 'security.txt fehlt', 'Sicherheitsforscher finden keinen Meldeweg.', '/.well-known/security.txt mit Contact und Expires anlegen.'));
   return b;
 }

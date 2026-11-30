@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Agent } from 'undici';
-import { abrufen, geliefert, gesamtGroesse, siehtNachHtmlAus } from '../src/http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
 import { pruefeVorschau } from '../src/checks/vorschau.js';
 
@@ -112,16 +112,28 @@ test('Range: og:image auf eine Fehlerseite (206 mit HTML) ist kein Bild und nie 
   } finally { await s.schliessen(); }
 });
 
-test('Range: siehtNachHtmlAus() erkennt HTML-Seiten, aber nicht Klartext oder SVG', () => {
-  assert.equal(siehtNachHtmlAus(FEHLERSEITE), true);
-  assert.equal(siehtNachHtmlAus(Buffer.from('\uFEFF  <html lang="de"><body>x</body></html>')), true);
-  assert.equal(siehtNachHtmlAus('<!-- Fehlerseite -->\n\n<!doctype html><html><body>x</body></html>'), true);
-  assert.equal(siehtNachHtmlAus(SECURITY_TXT), false);
-  assert.equal(siehtNachHtmlAus('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), false);
+const LANGER_KOMMENTAR = `<!-- ${'x'.repeat(5000)} -->\n`;
+
+test('Range: beginntMitMarkup() erkennt Markup am Anfang, auch hinter langen Kommentaren, nicht Tags im Klartext', () => {
+  assert.equal(beginntMitMarkup(FEHLERSEITE), true);
+  assert.equal(beginntMitMarkup(Buffer.from('\uFEFF  <html lang="de"><body>x</body></html>')), true);
+  assert.equal(beginntMitMarkup(LANGER_KOMMENTAR + FEHLERSEITE), true);
+  assert.equal(beginntMitMarkup(SECURITY_TXT), false);
+  assert.equal(beginntMitMarkup('# Bitte keine <html>-Berichte\nContact: mailto:a@b.test\n'), false);
+  assert.equal(beginntMitMarkup(Buffer.from([0x89, 0x50, 0x4e, 0x47])), false);
+});
+
+test('security.txt mit Tags in einem #-Kommentar bleibt vorhanden (kein Falsch-Positiv)', async () => {
+  const txt = '# Please do not send <html> reports.\nContact: mailto:security@ziel.test\nExpires: 2027-12-31T23:00:00.000Z\n';
+  const s = await rangeServer({ 'ziel.test/.well-known/security.txt': { body: txt, typ: 'text/plain' } });
+  try {
+    const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
+    assert.equal(b.find((x) => x.id === 'security-txt').status, 'ok');
+  } finally { await s.schliessen(); }
 });
 
 test('security.txt: HTML-Fehlerseite (206) mit einer Zeile „Contact:“ gilt nicht als vorhanden', async () => {
-  const seite = '<!-- Fehlerseite -->\n<!DOCTYPE html><html><body>\nContact: support@ziel.test\n</body></html>';
+  const seite = `${LANGER_KOMMENTAR}<!DOCTYPE html><html><body>\nContact: support@ziel.test\n</body></html>`;
   for (const typ of ['text/html', 'text/plain']) {
     const s = await rangeServer({ 'ziel.test/.well-known/security.txt': { body: seite, typ } });
     try {
@@ -132,7 +144,7 @@ test('security.txt: HTML-Fehlerseite (206) mit einer Zeile „Contact:“ gilt n
 });
 
 test('og:image: HTML-Fehlerseite (206) mit falschem Typ image/png ist kein Bild', async () => {
-  const s = await rangeServer({ 'ziel.test/og.png': { body: `<!-- Fehlerseite -->\n${FEHLERSEITE}`, typ: 'image/png' } });
+  const s = await rangeServer({ 'ziel.test/og.png': { body: LANGER_KOMMENTAR + FEHLERSEITE, typ: 'image/png' } });
   try {
     const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.png"></head><body>x</body></html>';
     const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');

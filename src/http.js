@@ -43,13 +43,14 @@ export function gesamtGroesse(headers) {
 }
 
 /**
- * Sieht ein Inhalt wie eine HTML-Seite aus (z. B. eine Fehlerseite statt der erwarteten Datei)?
- * Gesucht wird im ganzen Anfang (bis 2 KB), damit vorangestellte Kommentare oder Leerraum
- * nichts verdecken. security.txt (Klartext) und Bilder enthalten diese Tags nie; SVG zählt nicht.
+ * Beginnt ein Inhalt mit Markup („<“ nach Leerraum/BOM)? Dann ist er weder eine security.txt
+ * (Klartext nach RFC 9116) noch ein Bitmap-Bild (PNG/JPEG/GIF/WebP beginnen binär), sondern
+ * z. B. eine HTML-Fehlerseite, auch mit vorangestellten Kommentaren beliebiger Länge.
+ * Tags weiter hinten (etwa in einem #-Kommentar einer security.txt) zählen bewusst nicht.
  */
-export function siehtNachHtmlAus(inhalt) {
-  const anfang = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 2048)).toString('utf8') : String(inhalt || '').slice(0, 2048);
-  return /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]/i.test(anfang);
+export function beginntMitMarkup(inhalt) {
+  const anfang = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 64)).toString('utf8') : String(inhalt || '').slice(0, 64);
+  return /^[\s\uFEFF]*</.test(anfang);
 }
 
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';
