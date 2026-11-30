@@ -76,7 +76,8 @@ export function bildMasse(buf) {
     const p = b.indexOf('ispe', 0, 'latin1');
     return p > 0 && p + 16 <= b.length ? { typ: 'AVIF', breite: b.readUInt32BE(p + 8), hoehe: b.readUInt32BE(p + 12) } : { typ: 'AVIF', breite: null, hoehe: null };
   }
-  if (/^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(b.toString('utf8', 0, 512))) return { typ: 'SVG', breite: null, hoehe: null };
+  // Gleiche Regel wie überall: nur ein echtes SVG-Dokument (Wurzelelement <svg>, nicht <svg-error> o. Ä.).
+  if (istSvgDokument(b)) return { typ: 'SVG', breite: null, hoehe: null };
   return null;
 }
 

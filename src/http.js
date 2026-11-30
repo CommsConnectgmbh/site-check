@@ -72,7 +72,8 @@ export function istSvgDokument(inhalt) {
     t = t.replace(/^\s+/, '')
       .replace(/^<\?xml[\s\S]*?\?>/i, '')
       .replace(/^<!--[\s\S]*?-->/, '')
-      .replace(/^<!DOCTYPE\s+svg\b[^>]*>/i, '');
+      // Doctype auch mit internem Subset ([...] darf „>“ enthalten)
+      .replace(/^<!DOCTYPE\s+svg\b(?:[^>\[]|\[[^\]]*\])*>/i, '');
     if (t === vorher) break;
   }
   return /^<svg[\s>\/]/i.test(t);

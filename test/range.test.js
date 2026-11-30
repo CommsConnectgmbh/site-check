@@ -9,7 +9,7 @@ import net from 'node:net';
 import { Agent } from 'undici';
 import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup, istSvgDokument } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
-import { pruefeVorschau } from '../src/checks/vorschau.js';
+import { pruefeVorschau, bildMasse } from '../src/checks/vorschau.js';
 
 const aufloeser = async () => [{ address: '93.184.216.34', family: 4 }];
 
@@ -234,6 +234,21 @@ test('Freigabe (Astra): HTML-Fehlerseite mit eingebettetem SVG-Icon als image/sv
   try {
     const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
     assert.equal(og.status, 'problem');
+    assert.equal(og.titel, 'Vorschaubild ist kein Bild');
+  } finally { await s.schliessen(); }
+});
+
+test('Codex Runde 6: <svg-error> ist kein SVG (auch nicht über bildMasse), Doctype mit internem Subset ist gültig', async () => {
+  const unecht = '<svg-error><h1>Serverfehler</h1><svg/></svg-error>';
+  assert.equal(istSvgDokument(unecht), false);
+  assert.equal(bildMasse(Buffer.from(unecht)), null);
+  const mitSubset = '<!DOCTYPE svg [<!ENTITY label "Test">]><svg xmlns="http://www.w3.org/2000/svg"><text>&label;</text></svg>';
+  assert.equal(istSvgDokument(mitSubset), true);
+  assert.equal(bildMasse(Buffer.from(mitSubset))?.typ, 'SVG');
+  const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.svg"></head><body>x</body></html>';
+  const s = await rangeServer({ 'ziel.test/og.svg': { body: unecht, typ: 'image/svg+xml' } });
+  try {
+    const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
     assert.equal(og.titel, 'Vorschaubild ist kein Bild');
   } finally { await s.schliessen(); }
 });
