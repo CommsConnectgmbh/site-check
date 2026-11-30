@@ -79,6 +79,13 @@ export function istSvgDokument(inhalt) {
   return /^<svg[\s>\/]/i.test(t);
 }
 
+/** Enthält der Anfang Steuerbytes (wie jedes Bitmap-Format), ist der Inhalt binär und kein Klartext. */
+export function siehtBinaerAus(inhalt) {
+  const b = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 512)) : Buffer.from(String(inhalt || '').slice(0, 512), 'utf8');
+  for (const x of b) if (x < 0x09 || (x > 0x0d && x < 0x20) || x === 0x7f) return true;
+  return false;
+}
+
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';
 const MAX_WEITERLEITUNGEN = 5;
 

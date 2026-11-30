@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Agent } from 'undici';
-import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup, istSvgDokument } from '../src/http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup, istSvgDokument, siehtBinaerAus } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
 import { pruefeVorschau, bildMasse } from '../src/checks/vorschau.js';
 
@@ -254,4 +254,30 @@ test('Codex Runde 6: <svg-error> ist kein SVG (auch nicht über bildMasse), Doct
     const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
     assert.equal(og.titel, 'Vorschaubild ist kein Bild');
   } finally { await s.schliessen(); }
+});
+
+test('Freigabe (Astra, Runde 2): Klartext-Fehlerantwort mit image/svg+xml oder image/png ist kein Bild', async () => {
+  const html = (pfad) => `<!doctype html><html><head><title>T</title><meta property="og:image" content="${pfad}"></head><body>x</body></html>`;
+  const avif = Buffer.concat([Buffer.from([0, 0, 0, 0x1c]), Buffer.from('ftypavif'), Buffer.alloc(200, 7)]);
+  const s = await rangeServer({
+    'ziel.test/a.svg': { body: 'Not Found', typ: 'image/svg+xml' },
+    'ziel.test/b.png': { body: 'Not Found', typ: 'image/png' },
+    'ziel.test/c.svg': { body: '   \n', typ: 'image/svg+xml' },
+    'ziel.test/d.avif': { body: avif, typ: 'image/avif' },
+    'ziel.test/e.svg': { body: '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"/>', typ: 'image/svg+xml' },
+  });
+  try {
+    const og = async (pfad) => (await pruefeVorschau(new URL('http://ziel.test/'), html(pfad), '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
+    for (const pfad of ['/a.svg', '/b.png', '/c.svg']) {
+      const b = await og(pfad);
+      assert.equal(b.status, 'problem', pfad);
+      assert.equal(b.titel, 'Vorschaubild ist kein Bild', pfad);
+    }
+    assert.match((await og('/a.svg')).detail, /image\/svg\+xml, aber keinen Bildinhalt/);
+    // Gegenproben: binäres Bitmap ohne bekannte Signatur und echtes SVG bleiben Bilder
+    assert.notEqual((await og('/d.avif')).titel, 'Vorschaubild ist kein Bild');
+    assert.notEqual((await og('/e.svg')).titel, 'Vorschaubild ist kein Bild');
+  } finally { await s.schliessen(); }
+  assert.equal(siehtBinaerAus('Not Found'), false);
+  assert.equal(siehtBinaerAus(avif), true);
 });
