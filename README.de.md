@@ -54,3 +54,5 @@ MIT © Comms Connect GmbH
 ### Kennung des Prüfers
 
 `pruefe(domain, { userAgent })` setzt den User-Agent für jede Anfrage, auch für die des Prüf-Browsers. Gehostete Dienste sollten darin auf eine Seite verweisen, die den Check erklärt und Betreibern einen Widerspruch ermöglicht. Datei-Proben lesen höchstens 512 Bytes und speichern keinen Inhalt.
+
+`pruefe(domain, { hostErlaubt })` nimmt einen optionalen Host-Filter an (zum Beispiel eine Sperrliste nach Widerspruch). Er gilt für das Ziel, für jede Anfrage (auch die des Prüf-Browsers) und für jede Station einer Weiterleitungskette, jeweils vor der DNS-Auflösung.

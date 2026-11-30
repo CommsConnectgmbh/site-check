@@ -1,5 +1,5 @@
 // Führt alle passiven Prüfungen für eine Adresse aus.
-import { pruefeZiel } from './ziel.js';
+import { ZielFehler, pruefeZiel } from './ziel.js';
 import { abrufen } from './http.js';
 import { pruefeTransport, zertifikat } from './checks/transport.js';
 import { erzeugeDrossel } from './drossel.js';
@@ -40,6 +40,9 @@ async function textVon(url, optionen) {
  */
 export async function pruefe(eingabe, optionen = {}) {
   const url = await pruefeZiel(eingabe, optionen.aufloeser);
+  if (typeof optionen.hostErlaubt === 'function' && !optionen.hostErlaubt(url.hostname)) {
+    throw new ZielFehler('Ziel für Prüfungen gesperrt.');
+  }
   const start = Date.now();
   const befunde = [];
   // Alle Anfragen an denselben Host laufen gedrosselt (auch die des Prüf-Browsers),
@@ -47,9 +50,17 @@ export async function pruefe(eingabe, optionen = {}) {
   const drossel = erzeugeDrossel(optionen.drosselung);
   // Eigener User-Agent (z. B. mit Info-Seite für Website-Betreiber); sonst der Standard aus http.js.
   const basisAbruf = optionen.abruf || abrufen;
-  const mitKennung = optionen.userAgent
-    ? (u, o = {}) => basisAbruf(u, { ...o, kopfzeilen: { ...(o.kopfzeilen || {}), 'user-agent': optionen.userAgent } })
-    : basisAbruf;
+  const hostErlaubt = typeof optionen.hostErlaubt === 'function' ? optionen.hostErlaubt : null;
+  const mitKennung = (u, o = {}) => {
+    // Sperrprüfung für jede Anfrage (auch des Prüf-Browsers); Weiterleitungen prüft abrufen je Station.
+    if (hostErlaubt) {
+      let h = '';
+      try { h = new URL(u).hostname; } catch { /* ungültig: abrufen lehnt ab */ }
+      if (h && !hostErlaubt(h)) return Promise.resolve({ ok: false, fehler: 'Ziel für Prüfungen gesperrt.', gesperrt: true, url: String(u), kette: [] });
+    }
+    const zusatz = optionen.userAgent ? { kopfzeilen: { ...(o.kopfzeilen || {}), 'user-agent': optionen.userAgent } } : {};
+    return basisAbruf(u, { ...o, ...zusatz, ...(hostErlaubt ? { hostErlaubt } : {}) });
+  };
   const abruf = drossel.umhuelle(mitKennung);
   const zertifikatHolen = (host) => drossel.mit(host, () => (optionen.zertifikat || zertifikat)(host)).catch((e) => ({ fehler: e.message }));
   optionen = { ...optionen, abruf };

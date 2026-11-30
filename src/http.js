@@ -27,18 +27,27 @@ const MAX_WEITERLEITUNGEN = 5;
  * Ruft eine URL ab, folgt Weiterleitungen selbst (jede wird neu geprüft)
  * und liest höchstens maxBytes vom Inhalt.
  */
-export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser, kopfzeilen = {}, koerper, binaer = false, signal } = {}) {
+/**
+ * hostErlaubt(host): optionale Sperrprüfung (z. B. Widerspruch eines Betreibers), gilt für
+ * jede Station einer Weiterleitungskette und wird VOR der DNS-Auflösung geprüft.
+ * verbinde(host, adresse): liefert den Dispatcher; Standard ist der auf die geprüfte
+ * Adresse gepinnte Agent. Nur Tests ersetzen ihn (lokaler Server statt Internet).
+ */
+export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser, kopfzeilen = {}, koerper, binaer = false, signal, hostErlaubt, verbinde = gepinnterAgent } = {}) {
   let aktuell = typeof url === 'string' ? new URL(url) : url;
   const kette = [];
   for (let i = 0; i <= MAX_WEITERLEITUNGEN; i++) {
     let adressen;
+    if (hostErlaubt && !hostErlaubt(aktuell.hostname)) {
+      return { ok: false, fehler: 'Ziel für Prüfungen gesperrt.', gesperrt: true, url: aktuell.href, kette };
+    }
     try {
       normalisiere(aktuell.href);
       adressen = await pruefeAufloesung(aktuell.hostname, aufloeser);
     } catch (e) {
       return { ok: false, fehler: e.message, url: aktuell.href, kette };
     }
-    const agent = gepinnterAgent(aktuell.hostname, adressen[0]);
+    const agent = verbinde(aktuell.hostname, adressen[0]);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), zeitlimitMs);
     // Externer Abbruch (z. B. Prüf-Browser geschlossen) beendet auch diesen Abruf.
