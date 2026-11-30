@@ -59,6 +59,25 @@ export function beginntMitMarkup(inhalt) {
 export const beginntMitHtmlMarkup = (inhalt) => beginntMitMarkup(inhalt)
   && !/^(?:\s|\uFEFF|\u00EF\u00BB\u00BF)*<\?php/i.test(Buffer.isBuffer(inhalt) ? Buffer.from(inhalt).toString('latin1') : String(inhalt || ''));
 
+/**
+ * Ist der Inhalt ein SVG-Dokument? Das Wurzelelement muss <svg> sein; davor sind nur Leerraum/BOM,
+ * eine XML-Deklaration, Kommentare und ein SVG-Doctype erlaubt. Eine HTML-Seite mit eingebettetem
+ * SVG-Icon ist damit kein SVG-Dokument.
+ */
+export function istSvgDokument(inhalt) {
+  let t = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt).toString('utf8') : String(inhalt || '');
+  t = t.replace(/^\uFEFF/, '');
+  for (;;) {
+    const vorher = t;
+    t = t.replace(/^\s+/, '')
+      .replace(/^<\?xml[\s\S]*?\?>/i, '')
+      .replace(/^<!--[\s\S]*?-->/, '')
+      .replace(/^<!DOCTYPE\s+svg\b[^>]*>/i, '');
+    if (t === vorher) break;
+  }
+  return /^<svg[\s>\/]/i.test(t);
+}
+
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';
 const MAX_WEITERLEITUNGEN = 5;
 

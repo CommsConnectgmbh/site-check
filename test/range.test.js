@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { Agent } from 'undici';
-import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup } from '../src/http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, beginntMitHtmlMarkup, istSvgDokument } from '../src/http.js';
 import { pruefeDateien } from '../src/checks/dateien.js';
 import { pruefeVorschau } from '../src/checks/vorschau.js';
 
@@ -218,5 +218,22 @@ test('Codex Runde 4 Gegenprobe: echtes SVG-Vorschaubild und echtes wp-config-Bac
     assert.notEqual(og.status, 'problem');
     const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
     assert.equal(b.find((x) => x.id === 'datei:/wp-config.php.bak')?.status, 'problem');
+  } finally { await s.schliessen(); }
+});
+
+test('Freigabe (Astra): HTML-Fehlerseite mit eingebettetem SVG-Icon als image/svg+xml ist kein Bild', async () => {
+  const fehlerMitIcon = '<!doctype html><html><head><title>404</title></head><body><svg width="16" height="16"><path d="M0 0h16v16H0z"/></svg><p>Seite nicht gefunden</p></body></html>';
+  assert.equal(istSvgDokument(fehlerMitIcon), false);
+  assert.equal(istSvgDokument('<html><body><svg></svg></body></html>'), false);
+  assert.equal(istSvgDokument('<div><svg></svg></div>'), false);
+  // Echte SVG-Dokumente, auch mit XML-Deklaration, Kommentar, Doctype und BOM
+  assert.equal(istSvgDokument('<svg xmlns="http://www.w3.org/2000/svg"/>'), true);
+  assert.equal(istSvgDokument('\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<!-- Logo -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"></svg>'), true);
+  const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.svg"></head><body>x</body></html>';
+  const s = await rangeServer({ 'ziel.test/og.svg': { body: fehlerMitIcon, typ: 'image/svg+xml' } });
+  try {
+    const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
+    assert.equal(og.status, 'problem');
+    assert.equal(og.titel, 'Vorschaubild ist kein Bild');
   } finally { await s.schliessen(); }
 });

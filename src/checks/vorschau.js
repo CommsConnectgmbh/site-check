@@ -2,7 +2,7 @@
 // Gelesen wird das ausgelieferte HTML, denn Vorschau-Dienste führen kein JavaScript aus.
 // Das Bild wird nur über den gepinnten, geprüften Abruf geholt und höchstens die ersten
 // 64 KB gelesen: genug für Typ und Maße, nie das ganze Bild.
-import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup } from '../http.js';
+import { abrufen, geliefert, gesamtGroesse, beginntMitMarkup, istSvgDokument } from '../http.js';
 import { normalisiere } from '../ziel.js';
 import { befund, ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
@@ -135,7 +135,8 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   const masse = bildMasse(r.text);
   // Ohne erkennbare Bildsignatur: Bild nur, wenn der Typ ein Bild nennt und der Inhalt nicht mit
   // Markup beginnt (Ausnahme: als SVG deklariert, das ist selbst Markup).
-  const istSvg = typHeader === 'image/svg+xml' && /<svg[\s>]/i.test(Buffer.isBuffer(r.text) ? r.text.toString('latin1') : String(r.text || ''));
+  // SVG nur, wenn der Typ es sagt UND der Inhalt ein SVG-Dokument ist (Wurzel <svg>).
+  const istSvg = typHeader === 'image/svg+xml' && istSvgDokument(r.text);
   const markup = !istSvg && beginntMitMarkup(r.text);
   if (!masse && (!typHeader.startsWith('image/') || markup)) {
     return problem('og-image', 'vorschau', 'niedrig', 'Vorschaubild ist kein Bild',
