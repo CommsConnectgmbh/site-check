@@ -127,6 +127,10 @@ export async function pruefe(eingabe, optionen = {}) {
 
 const GEWICHT = { hoch: 25, mittel: 10, niedrig: 4, info: 0 };
 export function punkte(befunde) {
+  // Ohne ausreichende Grundlage kein Punktwert: Wäre die Hälfte oder mehr nicht prüfbar
+  // (z. B. Bot-Abfrage vor der Seite), ergäbe der Abzug ein falsch gutes Ergebnis.
+  const nichtPruefbar = befunde.filter((b) => b.status === 'nicht_pruefbar').length;
+  if (!befunde.length || nichtPruefbar * 2 >= befunde.length) return null;
   let abzug = 0;
   for (const b of befunde) {
     if (b.status === 'problem') abzug += GEWICHT[b.schwere] ?? 0;

@@ -144,3 +144,11 @@ test('Schlüssel (Codex-Fall): Quelle wird ohne Parameter ausgegeben', async () 
   assert.equal(quelleOhneParameter(`https://x.de/app.js?token=${key}#frag`), 'https://x.de/app.js?…');
   assert.ok(!quelleOhneParameter(`https://x.de/app.js?token=${key}`).includes(key));
 });
+
+test('Punktwert: kein Wert, wenn die Hälfte oder mehr nicht prüfbar ist', () => {
+  const np = { status: 'nicht_pruefbar', schwere: 'info' };
+  assert.equal(punkte([]), null);
+  assert.equal(punkte([np, np, { status: 'ok' }, { status: 'ok' }]), null);
+  assert.equal(punkte([np, { status: 'ok' }, { status: 'ok' }]), 100);
+  assert.equal(punkte([np, np, np, { status: 'problem', schwere: 'hoch' }]), null);
+});

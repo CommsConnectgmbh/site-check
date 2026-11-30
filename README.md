@@ -44,6 +44,8 @@ console.log(punkte(result.befunde), result.befunde);
 
 Every finding has `id`, `bereich` (`sicherheit` | `recht` | `vorschau`), `schwere` (`hoch` | `mittel` | `niedrig` | `info`), `status` (`ok` | `problem` | `hinweis` | `nicht_pruefbar`), `titel`, `detail` and `tipp`. Found secrets are always masked.
 
+`punkte(befunde)` returns a score from 0 to 100, or `null` when half or more of the findings are `nicht_pruefbar` (for example behind a bot challenge): a score built only from the few checks that worked would look better than it is.
+
 ## Tests
 
 ```bash

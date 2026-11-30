@@ -20,6 +20,9 @@ Er schützt sich außerdem davor, gegen interne Netze missbraucht zu werden: nur
 
 Seiten hinter einer Bot-Abfrage (Vercel, Cloudflare …) werden als **nicht prüfbar** gemeldet statt mit falschen Befunden. Das gilt für jede Prüfung, die eine Antwort auswertet: Bekommt die Startseite, eine Dateiprobe, ein Skript, der Prüf-Browser oder das Vorschaubild eine Abfrageseite, meldet diese Prüfung `nicht_pruefbar`, statt Header oder Inhalt der Abfrageseite zu bewerten. Damit site-check solche Abfragen nicht selbst auslöst, schickt er höchstens zwei Anfragen gleichzeitig an denselben Host, mit kurzer Pause dazwischen.
 
+`punkte(befunde)` liefert einen Punktwert von 0 bis 100, oder `null`, wenn die Hälfte oder mehr der Befunde `nicht_pruefbar` sind (zum Beispiel hinter einer Bot-Abfrage): Ein Wert nur aus den wenigen gelungenen Prüfungen sähe besser aus, als er ist.
+
+
 ## Nutzung
 
 Voraussetzungen: Node.js 22+ und ein lokales Chrome oder Chromium.
