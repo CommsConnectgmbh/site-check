@@ -2,6 +2,7 @@
 // Öffentlich gedachte Schlüssel (Supabase anon/publishable, Stripe pk_) sind kein Befund.
 import { abrufen } from '../http.js';
 import { ok, problem, hinweis, maskiere } from '../befund.js';
+import { botSchutz } from '../abfrage.js';
 
 // Zusammengesetzt, damit der Secret-Scanner des Repos die Erkennungsregel nicht selbst für ein Geheimnis hält.
 const PEM = ['PRIVATE', 'KEY'].join(' ');
@@ -81,6 +82,7 @@ export async function pruefeGeheimnisse(url, html, weitereSkripte = [], { abruf 
   const MAX = 3_000_000;
   await Promise.all(quellen.map(async (s) => {
     const r = await abruf(s, { maxBytes: MAX, zeitlimitMs: 12_000 });
+    if (r.ok && botSchutz(r)) { unvollstaendig.push(`${quelleOhneParameter(s)} (Bot-Schutz ${botSchutz(r)})`); return; }
     if (!r.ok || r.status !== 200) { unvollstaendig.push(`${quelleOhneParameter(s)} (${r.ok ? `Status ${r.status}` : r.fehler})`); return; }
     if (Buffer.byteLength(r.text) >= MAX) unvollstaendig.push(`${quelleOhneParameter(s)} (nur die ersten 3 MB gelesen)`);
     treffer.push(...durchsuche(r.text, s));

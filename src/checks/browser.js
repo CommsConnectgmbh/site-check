@@ -3,6 +3,7 @@
 import { chromium } from 'playwright-core';
 import { abrufen } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
+import { botSchutz, istAbfrageText, abfrageGrund } from '../abfrage.js';
 
 export const DRITTE = [
   { re: /(^|\.)google-analytics\.com$|(^|\.)analytics\.google\.com$/, name: 'Google Analytics', art: 'tracking' },
@@ -66,6 +67,7 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
   const skripte = new Set();
   const mixed = [];
   let zaehler = 0;
+  let abfrage = null; // Bot-Abfrage auf der Hauptnavigation (Anbieter) oder null
   const arbeit = (async () => {
     const ctx = await browser.newContext({ locale: 'de-DE', serviceWorkers: 'block' });
     // Für den ganzen Kontext (auch Popups und Frames): Chrome holt nichts selbst
@@ -84,6 +86,9 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
         methode: req.method(), folgen: true, binaer: true, maxBytes: 8_000_000, zeitlimitMs: 12_000,
         kopfzeilen: kopf, koerper: req.postDataBuffer() ?? undefined, signal: ende.signal,
       });
+      let hauptNavigation = false;
+      try { hauptNavigation = req.isNavigationRequest() && !req.frame().parentFrame(); } catch { /* kein Frame */ }
+      if (hauptNavigation && r.ok) abfrage = botSchutz(r);
       if (!r.ok || (r.status >= 300 && r.status < 400)) return route.abort();
       const headers = {};
       r.headers.forEach((v, k) => {
@@ -113,7 +118,8 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     }), 8000, 'Seite reagiert nicht (Skript blockiert die Auswertung)');
     const cookies = await mitFrist(ctx.cookies(), 5000, 'Cookies nicht lesbar');
     const status = antwort?.status?.() ?? null;
-    return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl: page.url(), ...daten };
+    const geblockt = abfrage || (istAbfrageText(daten.titel, daten.text) ? 'Browser-Abfrage' : null);
+    return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl: page.url(), abfrage: geblockt, ...daten };
   })();
   try {
     return await mitFrist(arbeit, gesamtMs, 'Zeitüberschreitung beim Laden der Seite');
@@ -132,8 +138,9 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
 export function werteBrowserAus(url, s) {
   const b = [];
   if (s.fehler) return [nichtPruefbar('browser', 'recht', 'Seite im Browser laden', s.fehler)];
-  if (/Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt|Just a moment\.\.\.|Checking your browser|Attention Required/i.test(`${s.titel}\n${s.text.slice(0, 2000)}`)) {
-    return [nichtPruefbar('browser', 'recht', 'Seite im Browser laden', 'Bot-Schutz blockiert den Prüf-Browser; Cookies, Tracking und Banner nicht prüfbar.')];
+  const abfrage = s.abfrage || (istAbfrageText(s.titel, s.text) ? 'Browser-Abfrage' : null);
+  if (abfrage) {
+    return [nichtPruefbar('browser', 'recht', 'Seite im Browser laden', `${abfrageGrund(abfrage)} Cookies, Tracking, Banner und gemischte Inhalte nicht prüfbar.`)];
   }
 
   const fremd = new Map();

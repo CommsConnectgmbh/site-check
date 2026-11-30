@@ -1,7 +1,8 @@
 // Versehentlich öffentliche Dateien. Geprüft wird nur, ob die Datei mit typischem
-// Inhalt antwortet; gelesen werden höchstens die ersten 512 Bytes, nichts wird gespeichert.
+// Inhalt antwortet; gelesen werden höchstens die ersten 4 KB, nichts wird gespeichert.
 import { abrufen } from '../http.js';
-import { ok, problem, hinweis } from '../befund.js';
+import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
+import { botSchutz, abfrageGrund } from '../abfrage.js';
 
 export const KANDIDATEN = [
   { pfad: '/.env', muster: /^\s*[A-Z][A-Z0-9_]{2,}\s*=/m, titel: '.env-Datei', schwere: 'hoch' },
@@ -18,8 +19,11 @@ export const KANDIDATEN = [
 export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   const b = [];
   const gefunden = [];
+  const geblockt = [];
   await Promise.all(KANDIDATEN.map(async (k) => {
-    const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
+    // 4 KB statt 512 Bytes, damit eine Abfrageseite am Titel erkennbar ist; gewertet wird nur der Anfang.
+    const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 4096, zeitlimitMs: 8000, folgen: false });
+    if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
     if (!r.ok || r.status !== 200) return;
     if (k.muster.test(r.text)) gefunden.push(k);
   }));
@@ -28,10 +32,13 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
       `${url.origin}${k.pfad} liefert Inhalt mit typischem Aufbau. Der Inhalt wurde nicht gespeichert.`,
       'Datei sofort vom Server entfernen und alle darin enthaltenen Zugangsdaten als kompromittiert betrachten und austauschen.'));
   }
-  if (!gefunden.length) b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich', `${KANDIDATEN.length} Pfade geprüft.`));
+  if (geblockt.length) {
+    b.push(nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', `${geblockt.length} von ${KANDIDATEN.length} Pfaden nicht prüfbar: ${abfrageGrund(geblockt[0])}`));
+  } else if (!gefunden.length) b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich', `${KANDIDATEN.length} Pfade geprüft.`));
 
   const st = await abruf(new URL('/.well-known/security.txt', url.origin).href, { maxBytes: 4096, folgen: true });
-  if (st.ok && st.status === 200 && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
+  if (st.ok && botSchutz(st)) b.push(nichtPruefbar('security-txt', 'sicherheit', 'security.txt', abfrageGrund(botSchutz(st))));
+  else if (st.ok && st.status === 200 && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
   else b.push(hinweis('security-txt', 'sicherheit', 'security.txt fehlt', 'Sicherheitsforscher finden keinen Meldeweg.', '/.well-known/security.txt mit Contact und Expires anlegen.'));
   return b;
 }

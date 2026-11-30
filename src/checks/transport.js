@@ -3,6 +3,7 @@ import tls from 'node:tls';
 import { abrufen } from '../http.js';
 import { pruefeAufloesung } from '../ziel.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
+import { botSchutz, abfrageGrund } from '../abfrage.js';
 
 export async function zertifikat(hostname, zeitlimitMs = 8000) {
   // Direkt mit der geprüften Adresse verbinden (SNI = Domain), kein zweites Auflösen.
@@ -33,6 +34,8 @@ export async function pruefeTransport(url, { jetzt = Date.now(), abruf = abrufen
   const http = await abruf(`http://${host}/`, { methode: 'GET', maxBytes: 1000, folgen: false });
   if (!http.ok) {
     b.push(nichtPruefbar('https-weiterleitung', 'sicherheit', 'Weiterleitung von http auf https', `http nicht erreichbar (${http.fehler}).`));
+  } else if (botSchutz(http)) {
+    b.push(nichtPruefbar('https-weiterleitung', 'sicherheit', 'Weiterleitung von http auf https', abfrageGrund(botSchutz(http))));
   } else {
     const ort = http.headers.get('location') || '';
     if (http.status >= 300 && http.status < 400 && ort.startsWith('https://')) {

@@ -12,6 +12,7 @@ import {
   IMPRESSUM_TEXT, IMPRESSUM_HREF, DATENSCHUTZ_TEXT, DATENSCHUTZ_HREF,
 } from './checks/recht.js';
 import { nichtPruefbar } from './befund.js';
+import { botSchutz, istAbfrageText, abfrageGrund } from './abfrage.js';
 
 export function htmlZuText(html) {
   return html
@@ -26,19 +27,7 @@ export function htmlZuText(html) {
     .trim();
 }
 
-/** Erkennt Bot-Abfragen von Vercel, Cloudflare und ähnlichen Diensten. */
-export function botSchutz(antwort) {
-  const h = antwort.headers;
-  if ((h.get('x-vercel-mitigated') || '').toLowerCase() === 'challenge') return 'Vercel';
-  if ((h.get('cf-mitigated') || '').toLowerCase() === 'challenge') return 'Cloudflare';
-  if ([403, 429, 503].includes(antwort.status) &&
-      /Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt|Just a moment\.\.\.|cf-chl-|Attention Required! \| Cloudflare|DDoS-Guard|Checking your browser/i.test(antwort.text || '')) {
-    return 'Browser-Abfrage';
-  }
-  return null;
-}
-
-const ABFRAGE_TEXT = /Vercel Security Checkpoint|Vercel Sicherheitskontrollpunkt|Just a moment\.\.\.|Checking your browser|Attention Required/i;
+export { botSchutz };
 
 /** Liefert den lesbaren Text einer Unterseite oder { geblockt } bzw. null. Nie Text einer Abfrageseite. */
 async function textVon(url, optionen) {
@@ -46,12 +35,12 @@ async function textVon(url, optionen) {
   if (r.ok && botSchutz(r)) return { geblockt: botSchutz(r) };
   if (r.ok && r.status === 200) {
     const t = htmlZuText(r.text);
-    if (ABFRAGE_TEXT.test(t.slice(0, 3000))) return { geblockt: 'Browser-Abfrage' };
+    if (istAbfrageText('', t)) return { geblockt: 'Browser-Abfrage' };
     if (t.length > 400) return { text: t };
   }
   const s = await ladeSeite(new URL(url), optionen);
   if (s.fehler) return null;
-  if (ABFRAGE_TEXT.test(`${s.titel}\n${s.text.slice(0, 3000)}`)) return { geblockt: 'Browser-Abfrage' };
+  if (s.abfrage) return { geblockt: s.abfrage };
   return { text: s.text };
 }
 
@@ -79,7 +68,10 @@ export async function pruefe(eingabe, optionen = {}) {
 
   const schutz = botSchutz(haupt);
   if (schutz) {
+    // Status, Header und Inhalt stammen von der Abfrageseite: Alles, was davon abhängt,
+    // ist nicht prüfbar. Nur Transport (eigene Anfrage, selbst abfragebewusst) und Zertifikat bleiben.
     const transport = await pruefeTransport(endUrl, ctx);
+    const grund = abfrageGrund(schutz);
     return {
       url: endUrl.href,
       titel: '',
@@ -88,6 +80,12 @@ export async function pruefe(eingabe, optionen = {}) {
         ...transport,
         nichtPruefbar('bot-schutz', 'sicherheit', `Seite durch Bot-Schutz (${schutz}) abgeschirmt`,
           'Die Seite antwortet automatischen Abrufen nur mit einer Browser-Abfrage. Header, Dateien, Cookies, Impressum und Datenschutz lassen sich so nicht prüfen. Hinweis: Auch Link-Vorschauen (LinkedIn, WhatsApp) und manche Suchdienste scheitern daran.'),
+        ...pruefeHeader(haupt.headers, { abfrage: schutz }),
+        nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', grund),
+        nichtPruefbar('geheimnisse', 'sicherheit', 'Geheime Schlüssel im Browser-Code', grund),
+        nichtPruefbar('browser', 'recht', 'Seite im Browser laden', grund),
+        nichtPruefbar('impressum-link', 'recht', 'Impressum-Link', grund),
+        nichtPruefbar('datenschutz-link', 'recht', 'Datenschutzerklärung-Link', grund),
       ],
       dienste: [],
       dauerMs: Date.now() - start,
@@ -101,11 +99,12 @@ export async function pruefe(eingabe, optionen = {}) {
   ]);
   befunde.push(...transport, ...pruefeHeader(haupt.headers), ...dateien);
 
-  const html = seite.fehler ? haupt.text : seite.html;
+  // Hat der Prüf-Browser nur die Abfrageseite bekommen, zählt sein HTML nicht.
+  const browserGeblockt = !seite.fehler && !!seite.abfrage;
+  const html = seite.fehler || browserGeblockt ? haupt.text : seite.html;
   befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || [], ctx));
   befunde.push(...werteBrowserAus(endUrl, seite));
 
-  const browserGeblockt = !seite.fehler && ABFRAGE_TEXT.test(`${seite.titel}\n${(seite.text || '').slice(0, 3000)}`);
   // Links aus dem Browser, sonst aus dem rohen HTML der Startseite
   let links = browserGeblockt || seite.fehler ? [] : (seite.links || []);
   if (!links.length) {
@@ -119,7 +118,7 @@ export async function pruefe(eingabe, optionen = {}) {
     befunde.push(nichtPruefbar('impressum-link', 'recht', 'Impressum-Link', 'Startseite nicht auswertbar (Bot-Schutz oder keine Links).'));
   } else befunde.push(...rechtsBefundeLinks(impressumUrl, datenschutzUrl));
 
-  const dienste = [...new Set((seite.anfragen || []).map((a) => ordneEin(a.host)).filter((d) => d && d.art !== 'technisch').map((d) => d.name))];
+  const dienste = browserGeblockt ? [] : [...new Set((seite.anfragen || []).map((a) => ordneEin(a.host)).filter((d) => d && d.art !== 'technisch').map((d) => d.name))];
   const grund = (t) => (t?.geblockt ? `Bot-Schutz (${t.geblockt}) blockiert den Abruf.` : 'Seite nicht lesbar.');
   if (impressumUrl) {
     const t = await textVon(impressumUrl, optionen);
@@ -130,7 +129,7 @@ export async function pruefe(eingabe, optionen = {}) {
     befunde.push(...(t?.text ? pruefeDatenschutzText(t.text, dienste) : [nichtPruefbar('datenschutz-angaben', 'recht', 'Datenschutzerklärung lesen', grund(t))]));
   }
 
-  return { url: endUrl.href, titel: seite.titel || '', befunde, dienste, dauerMs: Date.now() - start };
+  return { url: endUrl.href, titel: browserGeblockt ? '' : seite.titel || '', befunde, dienste, dauerMs: Date.now() - start };
 }
 
 const GEWICHT = { hoch: 25, mittel: 10, niedrig: 4, info: 0 };

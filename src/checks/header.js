@@ -1,8 +1,21 @@
 // Sicherheits-Header und Informationslecks.
-import { ok, problem, hinweis } from '../befund.js';
+import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { pruefeHsts } from './transport.js';
+import { abfrageGrund } from '../abfrage.js';
 
-export function pruefeHeader(headers) {
+export const HEADER_PRUEFUNGEN = [
+  ['hsts', 'HSTS'], ['csp', 'Content-Security-Policy'], ['clickjacking', 'Schutz gegen Einbetten'],
+  ['nosniff', 'X-Content-Type-Options'], ['referrer', 'Referrer-Policy'], ['permissions', 'Permissions-Policy'],
+  ['versionsleck', 'Versionsangaben in den Headern'],
+];
+
+/**
+ * Wertet die Sicherheits-Header der Hauptantwort aus. Stammt die Antwort von einer
+ * Bot-Abfrage (abfrage = Anbieter), sind ihre Header nicht die der Seite: dann wird
+ * jede Header-Prüfung als nicht prüfbar gemeldet statt als „fehlt“.
+ */
+export function pruefeHeader(headers, { abfrage = null } = {}) {
+  if (abfrage) return HEADER_PRUEFUNGEN.map(([id, titel]) => nichtPruefbar(id, 'sicherheit', titel, abfrageGrund(abfrage)));
   const b = [pruefeHsts(headers)];
   const get = (n) => headers.get(n);
 
