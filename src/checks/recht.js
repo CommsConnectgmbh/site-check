@@ -42,6 +42,42 @@ export function vertretungMitName(t) {
   return false;
 }
 
+// Veraltete Verweise: nur echte Bezüge zählen, nicht historische Einordnungen.
+const TMG = /\b(TMG|Telemediengesetze?s?)\b/g;
+const TMG_HISTORISCH = /\b(vormals|früher|frühere[nmrs]?|ehemals|ehemalige[nmrs]?|ehem\.|bisher|bisherige[nmrs]?|zuvor|alte[nmrs]?|a\. ?F\.|bis (zum )?1[34]\.0?5\.2024|ersetzt|abgelöst|außer Kraft|aufgehoben|gilt nicht mehr|nicht mehr gültig|Nachfolge\w*|formerly|replaced)\b/i;
+const OS = /ec\.europa\.eu\/consumers\/odr|OS-Plattform|Online-Streitbeilegung|ODR[- ]Plattform/gi;
+const OS_EINGESTELLT = /eingestellt|abgeschaltet|außer Betrieb|stillgelegt|nicht mehr (verfügbar|erreichbar|in Betrieb|aktiv|betrieben)|existiert nicht mehr|gibt es nicht mehr|aufgehoben|beendet|discontinued|shut down|no longer/i;
+
+/** Satz um eine Fundstelle: von der letzten Satzgrenze davor bis zur nächsten danach. */
+function satzUm(t, start, ende) {
+  // Kein Satzende nach Ziffern („20. Juli“, „Nr. 2“) und nach üblichen Abkürzungen.
+  const grenze = /(?<!\d|\b(?:Abs|Nr|Art|bzw|ca|vgl|Dr|Prof|ggf|z\. ?B|u\. ?a|S))[.!?](?=\s+[A-ZÄÖÜ„"(])|\n/g;
+  let anfang = 0;
+  for (const m of t.slice(0, start).matchAll(grenze)) anfang = m.index + 1;
+  grenze.lastIndex = 0;
+  const nach = t.slice(ende).search(grenze);
+  return t.slice(anfang, nach < 0 ? t.length : ende + nach + 1);
+}
+
+/**
+ * true, wenn mindestens eine Fundstelle ein echter Verweis ist. Fundstellen, deren Satz
+ * sie als historisch einordnet („§ 5 DDG (vormals TMG)“, „Die OS-Plattform wurde eingestellt“),
+ * zählen nicht. Beim TMG muss die Einordnung direkt davor stehen oder ein Satzverb wie
+ * „ersetzt/aufgehoben“ den Satz als Rückblick kennzeichnen.
+ */
+export function veralteterVerweis(t, muster, historisch) {
+  for (const m of t.matchAll(muster)) {
+    const satz = satzUm(t, m.index, m.index + m[0].length);
+    if (muster === TMG) {
+      const davor = t.slice(Math.max(0, m.index - 30), m.index);
+      if (historisch.test(davor) || /\b(ersetzt|abgelöst|außer Kraft|aufgehoben|gilt nicht mehr|nicht mehr gültig|replaced)\b/i.test(satz)) continue;
+      if (/\(\s*(vormals|früher|ehemals|bisher|zuvor|alt)[^)]*$/i.test(t.slice(Math.max(0, m.index - 30), m.index))) continue;
+    } else if (historisch.test(satz)) continue;
+    return true;
+  }
+  return false;
+}
+
 export function pruefeImpressumText(text) {
   const b = [];
   // Sichtbarer Text, normalisiert (geschützte Leerzeichen, weiche Trennstriche, Unicode-Formen)
@@ -66,11 +102,11 @@ export function pruefeImpressumText(text) {
     b.push(hinweis('impressum-kontakt', 'recht', 'Impressum: zweiter schneller Kontaktweg fehlt',
       'Neben der E-Mail ist kein Telefon und kein Kontaktformular erkennbar.', 'Telefonnummer oder Kontaktformular ergänzen (unmittelbare Kommunikation, § 5 Abs. 1 Nr. 2 DDG).'));
   }
-  if (/\b(TMG|Telemediengesetz)\b/.test(t)) {
+  if (veralteterVerweis(t, TMG, TMG_HISTORISCH)) {
     b.push(hinweis('impressum-tmg', 'recht', 'Impressum verweist noch auf das TMG',
       'Das Telemediengesetz gilt seit 14.05.2024 nicht mehr; maßgeblich ist das DDG.', 'Verweis auf § 5 DDG umstellen.'));
   }
-  if (/ec\.europa\.eu\/consumers\/odr|OS-Plattform|Online-Streitbeilegung/i.test(t)) {
+  if (veralteterVerweis(t, OS, OS_EINGESTELLT)) {
     b.push(hinweis('impressum-os', 'recht', 'Veralteter Hinweis auf die EU-Streitschlichtungsplattform',
       'Die OS-Plattform wurde am 20.07.2025 eingestellt; der Link führt ins Leere.', 'Hinweis und Link auf die OS-Plattform entfernen.'));
   }
