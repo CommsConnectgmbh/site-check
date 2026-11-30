@@ -18,11 +18,10 @@ export const KANDIDATEN = [
   { pfad: '/.vscode/sftp.json', muster: /"password"|"host"/, titel: 'SFTP-Zugangsdaten (VS Code)', schwere: 'hoch' },
 ];
 
-// Antworten, die eindeutig „nicht öffentlich“ bedeuten: Weiterleitungen (werden nicht verfolgt)
-// und Ablehnungen (4xx). Ausnahmen ohne Aussage über die Datei: 408 Zeitüberschreitung,
-// 416 Bereich nicht erfüllbar (z. B. leere Datei), 425 und 429 (Drosselung).
-const OHNE_AUSSAGE = new Set([408, 416, 425, 429]);
-const nichtOeffentlich = (status) => [301, 302, 303, 307, 308].includes(status) || (status >= 400 && status < 500 && !OHNE_AUSSAGE.has(status));
+// Antworten, die eindeutig „unter dieser Adresse nicht öffentlich“ bedeuten: nicht vorhanden
+// (404, 410), Zugriff verweigert (401, 403) oder Weiterleitung (wird nicht verfolgt).
+// Alles andere (400, 406, 416, 429, 5xx, Netzfehler) erlaubt keine Aussage über die Datei.
+const nichtOeffentlich = (status) => [301, 302, 303, 307, 308, 401, 403, 404, 410].includes(status);
 
 export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   const b = [];
@@ -36,7 +35,7 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
     if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
     if (geliefert(r)) { if (k.muster.test(r.text)) gefunden.push(k); return; }
     // Fehler, 416, 5xx, 429 u. Ä.: keine Aussage möglich, also kein „geprüft“.
-    if (!r.ok || !nichtOeffentlich(r.status)) unklar.push(r.ok ? `Status ${r.status}` : r.fehler);
+    if (!r.ok || !nichtOeffentlich(r.status)) unklar.push({ pfad: k.pfad, grund: r.ok ? `Status ${r.status}` : r.fehler });
   }));
   for (const k of gefunden) {
     b.push(problem(`datei:${k.pfad}`, 'sicherheit', k.schwere, `Öffentlich abrufbar: ${k.titel}`,
@@ -46,14 +45,16 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   if (geblockt.length) {
     b.push(nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', `${geblockt.length} von ${KANDIDATEN.length} Pfaden nicht prüfbar: ${abfrageGrund(geblockt[0])}`));
   } else if (!gefunden.length) {
-    const gruende = [...new Set(unklar)].slice(0, 3).join(', ');
+    const liste = unklar.slice(0, 4).map((u) => `${u.pfad} (${u.grund})`).join(', ') + (unklar.length > 4 ? ' …' : '');
+    const geprueft = KANDIDATEN.length - unklar.length;
     // Wie beim Punktwert: Ist die Hälfte oder mehr unklar, gibt es kein Grün.
     if (unklar.length * 2 >= KANDIDATEN.length) {
-      b.push(nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', `${unklar.length} von ${KANDIDATEN.length} Pfaden ohne eindeutige Antwort (${gruende}).`));
-    } else {
-      b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich',
-        unklar.length ? `${KANDIDATEN.length - unklar.length} von ${KANDIDATEN.length} Pfaden eindeutig geprüft; ${unklar.length} ohne eindeutige Antwort (${gruende}).` : `${KANDIDATEN.length} Pfade geprüft.`));
-    }
+      b.push(nichtPruefbar('dateien', 'sicherheit', 'Geheimdateien', `${unklar.length} von ${KANDIDATEN.length} Pfaden ohne eindeutige Antwort: ${liste}.`));
+    } else if (unklar.length) {
+      // Teilergebnis: Die Überschrift sagt nur, was wirklich geprüft ist.
+      b.push(ok('dateien', 'sicherheit', `Keine Geheimdateien unter ${geprueft} von ${KANDIDATEN.length} geprüften Pfaden`,
+        `Ohne eindeutige Antwort und daher nicht geprüft: ${liste}.`));
+    } else b.push(ok('dateien', 'sicherheit', 'Keine typischen Geheimdateien öffentlich', `${KANDIDATEN.length} Pfade geprüft.`));
   }
 
   const st = await abruf(new URL('/.well-known/security.txt', url.origin).href, { maxBytes: 4096, folgen: true });

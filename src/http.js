@@ -42,10 +42,14 @@ export function gesamtGroesse(headers) {
   return Number(headers?.get?.('content-length')) || null;
 }
 
-/** Sieht ein Inhalt wie eine HTML-Seite aus (z. B. eine Fehlerseite statt der erwarteten Datei)? */
+/**
+ * Sieht ein Inhalt wie eine HTML-Seite aus (z. B. eine Fehlerseite statt der erwarteten Datei)?
+ * Gesucht wird im ganzen Anfang (bis 2 KB), damit vorangestellte Kommentare oder Leerraum
+ * nichts verdecken. security.txt (Klartext) und Bilder enthalten diese Tags nie; SVG zählt nicht.
+ */
 export function siehtNachHtmlAus(inhalt) {
-  const anfang = (Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 512)).toString('utf8') : String(inhalt || '').slice(0, 512)).replace(/^\uFEFF/, '');
-  return /^\s*(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>])/i.test(anfang);
+  const anfang = Buffer.isBuffer(inhalt) || inhalt instanceof Uint8Array ? Buffer.from(inhalt.subarray(0, 2048)).toString('utf8') : String(inhalt || '').slice(0, 2048);
+  return /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]/i.test(anfang);
 }
 
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';

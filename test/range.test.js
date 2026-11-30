@@ -115,12 +115,13 @@ test('Range: og:image auf eine Fehlerseite (206 mit HTML) ist kein Bild und nie 
 test('Range: siehtNachHtmlAus() erkennt HTML-Seiten, aber nicht Klartext oder SVG', () => {
   assert.equal(siehtNachHtmlAus(FEHLERSEITE), true);
   assert.equal(siehtNachHtmlAus(Buffer.from('\uFEFF  <html lang="de"><body>x</body></html>')), true);
+  assert.equal(siehtNachHtmlAus('<!-- Fehlerseite -->\n\n<!doctype html><html><body>x</body></html>'), true);
   assert.equal(siehtNachHtmlAus(SECURITY_TXT), false);
   assert.equal(siehtNachHtmlAus('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), false);
 });
 
 test('security.txt: HTML-Fehlerseite (206) mit einer Zeile „Contact:“ gilt nicht als vorhanden', async () => {
-  const seite = '<!DOCTYPE html><html><body>\nContact: support@ziel.test\n</body></html>';
+  const seite = '<!-- Fehlerseite -->\n<!DOCTYPE html><html><body>\nContact: support@ziel.test\n</body></html>';
   for (const typ of ['text/html', 'text/plain']) {
     const s = await rangeServer({ 'ziel.test/.well-known/security.txt': { body: seite, typ } });
     try {
@@ -131,7 +132,7 @@ test('security.txt: HTML-Fehlerseite (206) mit einer Zeile „Contact:“ gilt n
 });
 
 test('og:image: HTML-Fehlerseite (206) mit falschem Typ image/png ist kein Bild', async () => {
-  const s = await rangeServer({ 'ziel.test/og.png': { body: FEHLERSEITE, typ: 'image/png' } });
+  const s = await rangeServer({ 'ziel.test/og.png': { body: `<!-- Fehlerseite -->\n${FEHLERSEITE}`, typ: 'image/png' } });
   try {
     const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.png"></head><body>x</body></html>';
     const og = (await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf })).find((x) => x.id === 'og-image');
@@ -143,7 +144,7 @@ test('og:image: HTML-Fehlerseite (206) mit falschem Typ image/png ist kein Bild'
 
 test('Datei-Proben: 416, 5xx oder Fehler ergeben kein „keine Geheimdateien“, sondern „nicht prüfbar“', async () => {
   const antwort = (status) => async () => ({ ok: true, status, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
-  for (const status of [416, 500, 429]) {
+  for (const status of [416, 500, 429, 400, 406]) {
     const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: antwort(status) });
     const d = b.find((x) => x.id === 'dateien');
     assert.equal(d.status, 'nicht_pruefbar', `Status ${status}`);
@@ -151,8 +152,8 @@ test('Datei-Proben: 416, 5xx oder Fehler ergeben kein „keine Geheimdateien“,
   }
   const fehler = async () => ({ ok: false, fehler: 'Zeitüberschreitung', url: 'http://ziel.test/x', kette: [] });
   assert.equal((await pruefeDateien(new URL('http://ziel.test/'), { abruf: fehler })).find((x) => x.id === 'dateien').status, 'nicht_pruefbar');
-  // Eindeutige Antworten (404, 403, 406, 410, Weiterleitung) bleiben „geprüft“.
-  for (const status of [404, 403, 406, 410, 308]) {
+  // Eindeutige Antworten (404, 410, 401, 403, Weiterleitung) bleiben „geprüft“.
+  for (const status of [404, 410, 401, 403, 308]) {
     const d = (await pruefeDateien(new URL('http://ziel.test/'), { abruf: antwort(status) })).find((x) => x.id === 'dateien');
     assert.equal(d.status, 'ok', `Status ${status}`);
   }
@@ -163,7 +164,8 @@ test('Datei-Proben: einzelne unklare Antwort (unter der Hälfte) bleibt grün, n
   const abruf = async () => ({ ok: true, status: n++ === 0 ? 416 : 404, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
   const d = (await pruefeDateien(new URL('http://ziel.test/'), { abruf })).find((x) => x.id === 'dateien');
   assert.equal(d.status, 'ok');
-  assert.match(d.detail, /8 von 9 Pfaden eindeutig geprüft; 1 ohne eindeutige Antwort \(Status 416\)/);
+  assert.equal(d.titel, 'Keine Geheimdateien unter 8 von 9 geprüften Pfaden');
+  assert.match(d.detail, /nicht geprüft: \/\.env \(Status 416\)/);
   // Ab der Hälfte unklar: nicht prüfbar.
   let m = 0;
   const halb = async () => ({ ok: true, status: m++ < 5 ? 503 : 404, headers: new Headers({}), text: '', url: 'http://ziel.test/x', kette: [] });
