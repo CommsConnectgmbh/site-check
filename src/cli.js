@@ -22,12 +22,12 @@ for (const z of ziele) {
     ergebnisse.push(e);
     if (!json) {
       console.log(`\n## ${e.url}  (${e.geblockt ? 'nicht bewertbar' : `${e.punkte}/100`}, ${Math.round(e.dauerMs / 1000)} s)`);
-      for (const bereich of ['sicherheit', 'recht']) {
+      for (const [bereich, ueberschrift] of [['sicherheit', 'Sicherheit'], ['recht', 'Recht'], ['vorschau', 'Link-Vorschau']]) {
         const liste = e.befunde
           .filter((b) => b.bereich === bereich && (!nurProbleme || b.status === 'problem' || b.status === 'hinweis'))
           .sort((a, b) => (a.status === 'ok') - (b.status === 'ok') || RANG[a.schwere] - RANG[b.schwere]);
         if (!liste.length) continue;
-        console.log(`### ${bereich === 'sicherheit' ? 'Sicherheit' : 'Recht'}`);
+        console.log(`### ${ueberschrift}`);
         for (const b of liste) {
           const s = b.status === 'problem' ? ` [${b.schwere}]` : '';
           console.log(`${ZEICHEN[b.status]} ${b.titel}${s}${b.detail && b.status !== 'ok' ? ` – ${b.detail}` : ''}`);

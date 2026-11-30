@@ -8,6 +8,7 @@ Er sieht sich eine Seite so an wie der Browser jedes Besuchers und meldet, was e
 
 - **Sicherheit:** Weiterleitung auf HTTPS, Gültigkeit und Ablauf des Zertifikats, TLS-Version, HSTS, Content-Security-Policy, Schutz gegen Einbetten, `nosniff`, Referrer- und Permissions-Policy, Versionsangaben in Headern, öffentlich erreichbare `.env`-, `.git`- und Backup-Dateien, geheime Schlüssel im ausgelieferten HTML oder JavaScript (Stripe, Supabase `service_role`, GitHub, AWS, OpenAI, Anthropic, Resend, private Schlüssel …), Cookie-Flags, gemischte Inhalte, `security.txt`.
 - **Recht (DE/EU):** Tracking-Anfragen und Tracking-Cookies vor der Einwilligung (TDDDG § 25, DSGVO), Google Fonts von Google-Servern, Einbettungen ohne Zustimmung, fehlender Einwilligungs-Banner, verlinktes Impressum und seine Pflichtangaben (§ 5 DDG: Anschrift, E-Mail, Registereintrag, Vertretung, USt-IdNr.), veraltete Verweise auf das TMG oder die EU-Streitschlichtungsplattform (am 20.07.2025 eingestellt), verlinkte Datenschutzerklärung mit Kernangaben, genutzte Dienste, die in der Datenschutzerklärung fehlen.
+- **Link-Vorschau:** ob die Seite im ausgelieferten HTML ein `og:image` setzt (Link-Vorschauen in LinkedIn, WhatsApp, Slack oder Teams führen kein JavaScript aus). Das Bild wird über denselben geprüften, auf die Adresse festgelegten Weg wie alles andere geholt, gelesen werden nur die ersten 64 KB: Fehlt `og:image`, gibt es einen Hinweis; ist das Bild nicht erreichbar oder kein Bild, ein Problem. Typ und Maße werden genannt, wenn der Dateikopf sie zeigt (empfohlen: 1200×630 px, kleinere Bilder bekommen einen Hinweis). `og:title` und `og:description` erscheinen als Information.
 
 Die Ergebnisse sind Hinweise, keine Rechtsberatung.
 
@@ -17,7 +18,7 @@ site-check greift nichts an. Er probiert keine IDs, rät keine Login-Codes, öff
 
 Er schützt sich außerdem davor, gegen interne Netze missbraucht zu werden: nur öffentliche Domains auf Port 80/443, keine IP-Adressen, jede DNS-Antwort wird gegen private und reservierte Bereiche geprüft, und jede Verbindung (auch alle Anfragen des Prüf-Browsers) wird auf die geprüfte Adresse festgelegt. DNS-Rebinding funktioniert damit nicht.
 
-Seiten hinter einer Bot-Abfrage (Vercel, Cloudflare …) werden als **nicht prüfbar** gemeldet statt mit falschen Befunden.
+Seiten hinter einer Bot-Abfrage (Vercel, Cloudflare …) werden als **nicht prüfbar** gemeldet statt mit falschen Befunden. Das gilt für jede Prüfung, die eine Antwort auswertet: Bekommt die Startseite, eine Dateiprobe, ein Skript, der Prüf-Browser oder das Vorschaubild eine Abfrageseite, meldet diese Prüfung `nicht_pruefbar`, statt Header oder Inhalt der Abfrageseite zu bewerten. Damit site-check solche Abfragen nicht selbst auslöst, schickt er höchstens zwei Anfragen gleichzeitig an denselben Host, mit kurzer Pause dazwischen.
 
 ## Nutzung
 

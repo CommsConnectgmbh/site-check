@@ -6,6 +6,7 @@ import { erzeugeDrossel } from './drossel.js';
 import { pruefeHeader } from './checks/header.js';
 import { pruefeDateien } from './checks/dateien.js';
 import { pruefeGeheimnisse } from './checks/geheimnisse.js';
+import { pruefeVorschau } from './checks/vorschau.js';
 import { ladeSeite, werteBrowserAus, ordneEin } from './checks/browser.js';
 import {
   findeLink, pruefeImpressumText, pruefeDatenschutzText, rechtsBefundeLinks,
@@ -75,6 +76,7 @@ export async function pruefe(eingabe, optionen = {}) {
         nichtPruefbar('browser', 'recht', 'Seite im Browser laden', grund),
         nichtPruefbar('impressum-link', 'recht', 'Impressum-Link', grund),
         nichtPruefbar('datenschutz-link', 'recht', 'Datenschutzerklärung-Link', grund),
+        nichtPruefbar('og-image', 'vorschau', 'Link-Vorschau (og:image)', grund),
       ],
       dienste: [],
       dauerMs: Date.now() - start,
@@ -93,6 +95,8 @@ export async function pruefe(eingabe, optionen = {}) {
   const html = seite.fehler || browserGeblockt ? haupt.text : seite.html;
   befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || [], ctx));
   befunde.push(...werteBrowserAus(endUrl, seite));
+  // Link-Vorschau aus dem ausgelieferten HTML (Vorschau-Dienste führen kein JavaScript aus)
+  befunde.push(...await pruefeVorschau(endUrl, haupt.text, seite.fehler || browserGeblockt ? '' : seite.html, ctx));
 
   // Links aus dem Browser, sonst aus dem rohen HTML der Startseite
   let links = browserGeblockt || seite.fehler ? [] : (seite.links || []);
@@ -126,7 +130,7 @@ export function punkte(befunde) {
   let abzug = 0;
   for (const b of befunde) {
     if (b.status === 'problem') abzug += GEWICHT[b.schwere] ?? 0;
-    else if (b.status === 'hinweis') abzug += 2;
+    else if (b.status === 'hinweis' && b.schwere !== 'info') abzug += 2;
   }
   return Math.max(0, 100 - abzug);
 }

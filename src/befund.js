@@ -1,5 +1,5 @@
 // Einheitliches Format für Prüfergebnisse.
-// bereich: 'sicherheit' | 'recht'
+// bereich: 'sicherheit' | 'recht' | 'vorschau' (Link-Vorschau: og:image, og:title, og:description)
 // schwere: 'hoch' | 'mittel' | 'niedrig' | 'info'
 // status:  'ok' | 'problem' | 'hinweis' | 'nicht_pruefbar'
 export function befund({ id, bereich, schwere = 'info', status, titel, detail = '', tipp = '' }) {

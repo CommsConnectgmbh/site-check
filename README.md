@@ -8,6 +8,7 @@ It looks at a site the way any visitor's browser does, and reports what it finds
 
 - **Security:** HTTPS redirect, certificate validity and expiry, TLS version, HSTS, Content-Security-Policy, clickjacking protection, `nosniff`, Referrer- and Permissions-Policy, version leaks in headers, publicly reachable `.env` / `.git` / backup files, secret keys shipped in HTML or JavaScript (Stripe, Supabase `service_role`, GitHub, AWS, OpenAI, Anthropic, Resend, private keys …), cookie flags, mixed content, `security.txt`.
 - **Legal (DE/EU):** tracking requests and tracking cookies before consent (TDDDG § 25, GDPR), Google Fonts loaded from Google servers, embeds that load without consent, missing consent banner, imprint linked and its mandatory details (§ 5 DDG: address, e-mail, register entry, representative, VAT ID), outdated references to the TMG or the EU ODR platform (shut down on 20 July 2025), privacy policy linked and its core details, services in use that the privacy policy does not mention.
+- **Link preview:** whether the page sets an `og:image` in the HTML it delivers (link previews on LinkedIn, WhatsApp, Slack or Teams do not run JavaScript). The image is fetched through the same guarded, address-pinned path as everything else and only its first 64 KB are read: a missing `og:image` is a hint, an image that cannot be reached or is not an image is a problem, and type and dimensions are reported when the file header shows them (recommended: 1200×630 px; smaller images get a hint). `og:title` and `og:description` are reported as information.
 
 The results are hints, not legal advice.
 
@@ -17,7 +18,7 @@ site-check never attacks anything. It does not try IDs, guess login codes, open 
 
 It also protects itself from being misused against internal networks: only public domains on ports 80/443, no IP addresses, every DNS answer is checked against private and reserved ranges, and every connection (including all requests of the headless browser) is pinned to the address that was checked, so DNS rebinding does not work.
 
-Sites behind a bot challenge (Vercel, Cloudflare …) are reported as **not checkable** instead of producing false findings.
+Sites behind a bot challenge (Vercel, Cloudflare …) are reported as **not checkable** instead of producing false findings. This applies to every check that reads a response: if the start page, a probe, a script, the headless browser or the preview image gets a challenge page, that check reports `nicht_pruefbar` instead of judging the challenge page's headers or content. To avoid triggering such challenges itself, site-check sends at most two requests at a time to the same host, with a short pause between them.
 
 ## Usage
 
@@ -41,7 +42,7 @@ const result = await pruefe('example.com');
 console.log(punkte(result.befunde), result.befunde);
 ```
 
-Every finding has `id`, `bereich` (`sicherheit` | `recht`), `schwere` (`hoch` | `mittel` | `niedrig` | `info`), `status` (`ok` | `problem` | `hinweis` | `nicht_pruefbar`), `titel`, `detail` and `tipp`. Found secrets are always masked.
+Every finding has `id`, `bereich` (`sicherheit` | `recht` | `vorschau`), `schwere` (`hoch` | `mittel` | `niedrig` | `info`), `status` (`ok` | `problem` | `hinweis` | `nicht_pruefbar`), `titel`, `detail` and `tipp`. Found secrets are always masked.
 
 ## Tests
 
