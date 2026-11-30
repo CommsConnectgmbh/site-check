@@ -95,7 +95,7 @@ export function pruefeImpressumText(text) {
   }
   if (fehlt.length) {
     b.push(problem('impressum-angaben', 'recht', 'mittel', 'Impressum: Pflichtangaben nicht erkennbar',
-      `Nicht gefunden: ${fehlt.join(', ')}.`, 'Angaben nach § 5 DDG ergänzen. Bei Zweifeln rechtlich prüfen lassen.'));
+      `Nicht gefunden: ${fehlt.join(', ')}.`, 'Angaben prüfen und gegebenenfalls ergänzen (Orientierung: § 5 DDG). Bei Zweifeln rechtlich prüfen lassen.'));
   } else b.push(ok('impressum-angaben', 'recht', 'Impressum: typische Pflichtangaben erkennbar'));
 
   if (!/(Tel\.?|Telefon|Phone|Fon|\+\d{2}\s?\d|\b0\d{2,5}[\s/-]?\d{3,})/i.test(t) && !/kontaktformular|contact form/i.test(t)) {
@@ -111,7 +111,7 @@ export function pruefeImpressumText(text) {
       'Die OS-Plattform wurde am 20.07.2025 eingestellt; der Link führt ins Leere.', 'Hinweis und Link auf die OS-Plattform entfernen.'));
   }
   if (juristisch && !/\b(DE\s?\d{9}|ATU\s?\d{8}|USt\.?-?Id|Umsatzsteuer-Identifikation)/i.test(t)) {
-    b.push(hinweis('impressum-ustid', 'recht', 'Impressum: keine USt-IdNr. erkennbar', 'Pflicht, sofern eine USt-IdNr. vorhanden ist.', 'USt-IdNr. ergänzen, falls vorhanden.'));
+    b.push(hinweis('impressum-ustid', 'recht', 'Impressum: keine USt-IdNr. erkennbar', 'Üblicherweise anzugeben, sofern eine USt-IdNr. vorhanden ist.', 'USt-IdNr. ergänzen, falls vorhanden.'));
   }
   return b;
 }

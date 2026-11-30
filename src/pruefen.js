@@ -45,7 +45,12 @@ export async function pruefe(eingabe, optionen = {}) {
   // Alle Anfragen an denselben Host laufen gedrosselt (auch die des Prüf-Browsers),
   // damit die Prüfung die Bot-Abfrage nicht selbst auslöst.
   const drossel = erzeugeDrossel(optionen.drosselung);
-  const abruf = drossel.umhuelle(optionen.abruf || abrufen);
+  // Eigener User-Agent (z. B. mit Info-Seite für Website-Betreiber); sonst der Standard aus http.js.
+  const basisAbruf = optionen.abruf || abrufen;
+  const mitKennung = optionen.userAgent
+    ? (u, o = {}) => basisAbruf(u, { ...o, kopfzeilen: { ...(o.kopfzeilen || {}), 'user-agent': optionen.userAgent } })
+    : basisAbruf;
+  const abruf = drossel.umhuelle(mitKennung);
   const zertifikatHolen = (host) => drossel.mit(host, () => (optionen.zertifikat || zertifikat)(host)).catch((e) => ({ fehler: e.message }));
   optionen = { ...optionen, abruf };
   const ctx = { abruf, zertifikatHolen };

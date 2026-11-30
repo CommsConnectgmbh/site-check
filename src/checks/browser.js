@@ -186,9 +186,9 @@ export function werteBrowserAus(url, s) {
 
   const tracking = [...fremd.values()].filter((d) => d.art === 'tracking');
   if (tracking.length) {
-    b.push(problem('tracking-vor-einwilligung', 'recht', 'hoch', 'Tracking startet ohne Einwilligung',
+    b.push(problem('tracking-vor-einwilligung', 'recht', 'hoch', 'Tracking-Anfragen vor einer Einwilligung erkannt',
       `Schon beim Laden, ohne Klick auf einen Banner, gehen Anfragen an: ${tracking.map((t) => t.name).join(', ')}.`,
-      'Tracking-Skripte erst nach aktiver Einwilligung laden (TDDDG § 25, DSGVO). Typischer Abmahngrund.'));
+      'Tracking-Skripte erst nach aktiver Einwilligung laden (Orientierung: § 25 TDDDG, DSGVO).'));
   } else b.push(ok('tracking-vor-einwilligung', 'recht', 'Kein Tracking vor der Einwilligung'));
 
   const fonts = fremd.get('Google Fonts');
@@ -218,7 +218,7 @@ export function werteBrowserAus(url, s) {
       'Die Seite nutzt Dienste, die eine Einwilligung brauchen, zeigt aber keinen erkennbaren Banner.',
       'Einwilligungs-Banner mit gleichwertigem „Ablehnen“-Knopf einbauen.'));
   } else if (!brauchtBanner) {
-    b.push(ok('consent-banner', 'recht', 'Kein Einwilligungs-Banner nötig', 'Es wurden keine einwilligungspflichtigen Dienste beim Laden erkannt.'));
+    b.push(ok('consent-banner', 'recht', 'Kein Einwilligungs-Banner erkannt, keine Tracking-Dienste beim Laden erkannt', 'Beim Laden der Startseite wurden keine Dienste erkannt, die typischerweise eine Einwilligung erfordern. Das betrifft nur die Startseite und nur bekannte Dienste.'));
   } else b.push(ok('consent-banner', 'recht', 'Einwilligungs-Banner erkannt'));
 
   const insecure = s.cookies.filter((c) => !TRACKING_COOKIES.test(c.name) && eigeneDomain(c.domain.replace(/^\./, ''), url.hostname) && (!c.secure || c.sameSite === 'None' && !c.secure));

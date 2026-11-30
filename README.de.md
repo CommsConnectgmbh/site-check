@@ -50,3 +50,7 @@ MIT © Comms Connect GmbH
 ### Serverlos / eigenes Chromium
 
 `pruefe(domain, { chromePfad, chromeArgs })` nimmt einen Chromium-Pfad und zusätzliche Startparameter an (zum Beispiel von `@sparticuz/chromium`). Parameter, die den Netzweg ändern könnten (Proxy, DNS-Auflösung, Fernsteuerung), werden verworfen: Chrome geht nie selbst ins Netz, jede Anfrage läuft über den gepinnten Abruf. Das Gesamtbudget des Browsers (`gesamtMs`) schließt den Chrome-Start ein.
+
+### Kennung des Prüfers
+
+`pruefe(domain, { userAgent })` setzt den User-Agent für jede Anfrage, auch für die des Prüf-Browsers. Gehostete Dienste sollten darin auf eine Seite verweisen, die den Check erklärt und Betreibern einen Widerspruch ermöglicht. Datei-Proben lesen höchstens 512 Bytes und speichern keinen Inhalt.

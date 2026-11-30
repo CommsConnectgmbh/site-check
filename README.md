@@ -59,3 +59,7 @@ MIT © Comms Connect GmbH
 ### Serverless / custom Chromium
 
 `pruefe(domain, { chromePfad, chromeArgs })` accepts a Chromium binary path and extra launch flags (for example from `@sparticuz/chromium`). Flags that could change the network path (proxy, host resolver, remote debugging) are dropped: Chrome never talks to the network itself, every request goes through the pinned fetch. The total browser budget (`gesamtMs`) includes Chrome's start-up time.
+
+### Identifying the checker
+
+`pruefe(domain, { userAgent })` sets the User-Agent for every request, including the headless browser's. Hosted deployments should point it at a page that explains the check and how site owners can opt out. File probes read at most 512 bytes and never store content.

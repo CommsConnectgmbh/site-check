@@ -1,5 +1,6 @@
 // Versehentlich öffentliche Dateien. Geprüft wird nur, ob die Datei mit typischem
-// Inhalt antwortet; gelesen werden höchstens die ersten 4 KB, nichts wird gespeichert.
+// Inhalt antwortet; gelesen werden höchstens die ersten 512 Bytes, nichts wird gespeichert.
+// Datenminimierung: Eine echte Geheimdatei kann Daten Dritter enthalten (z. B. backup.sql).
 import { abrufen } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
@@ -21,8 +22,9 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
   const gefunden = [];
   const geblockt = [];
   await Promise.all(KANDIDATEN.map(async (k) => {
-    // 4 KB statt 512 Bytes, damit eine Abfrageseite am Titel erkennbar ist; gewertet wird nur der Anfang.
-    const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 4096, zeitlimitMs: 8000, folgen: false });
+    // Nur die ersten 512 Bytes. Eine Bot-Abfrage erkennt botSchutz an Status und Headern;
+    // eine HTML-Abfrageseite passt ohnehin auf keines der Muster.
+    const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
     if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
     if (!r.ok || r.status !== 200) return;
     if (k.muster.test(r.text)) gefunden.push(k);
