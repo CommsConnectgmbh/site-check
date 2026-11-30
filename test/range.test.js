@@ -1,0 +1,111 @@
+// Range-Antworten (206) über den echten Abrufpfad: Kleine Abrufe senden „Range: bytes=0-…“.
+// Server wie Vercel, GitHub oder Google antworten dann mit 206, Vercel sogar bei Fehlerseiten.
+// Vorher meldete der Check deshalb „security.txt fehlt“ und „Vorschaubild nicht abrufbar“,
+// obwohl beides vorhanden war (gemessen am 30.11.2026 auf belegify.app, simvi.de, nextjs.org).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
+import { Agent } from 'undici';
+import { abrufen, geliefert, gesamtGroesse } from '../src/http.js';
+import { pruefeDateien } from '../src/checks/dateien.js';
+import { pruefeVorschau } from '../src/checks/vorschau.js';
+
+const aufloeser = async () => [{ address: '93.184.216.34', family: 4 }];
+
+const png = (w, h, groesse) => {
+  const b = Buffer.alloc(groesse);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+  return b;
+};
+const SECURITY_TXT = 'Contact: mailto:security@ziel.test\nExpires: 2027-12-31T23:00:00.000Z\n';
+const FEHLERSEITE = '<!DOCTYPE html><html lang="de"><head><title>404</title></head><body>Seite nicht gefunden</body></html>';
+
+/** Server wie Vercel: beantwortet jeden Range-Abruf mit 206, auch die 404-Fehlerseite. */
+async function rangeServer(dateien) {
+  const ranges = [];
+  const server = http.createServer((req, res) => {
+    const host = (req.headers.host || '').split(':')[0];
+    const inhalt = dateien[`${host}${req.url}`];
+    const body = Buffer.from(inhalt?.body ?? FEHLERSEITE);
+    const typ = inhalt?.typ ?? 'text/html; charset=utf-8';
+    const m = (req.headers.range || '').match(/^bytes=(\d+)-(\d+)$/);
+    ranges.push(req.headers.range || null);
+    if (m) {
+      const von = Number(m[1]);
+      const bis = Math.min(Number(m[2]), body.length - 1);
+      res.writeHead(206, { 'content-type': typ, 'content-range': `bytes ${von}-${bis}/${body.length}`, 'content-length': bis - von + 1, 'accept-ranges': 'bytes' });
+      return res.end(body.subarray(von, bis + 1));
+    }
+    res.writeHead(inhalt ? 200 : 404, { 'content-type': typ, 'content-length': body.length });
+    res.end(body);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const verbinde = () => new Agent({ connect: (_o, cb) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => cb(null, s)); s.once('error', (e) => cb(e)); return s; } });
+  const abruf = (u, o = {}) => abrufen(u, { ...o, aufloeser, verbinde });
+  return { abruf, ranges, schliessen: () => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }) };
+}
+
+test('Range: geliefert() wertet 200 und 206 als geliefert, sonst nicht', () => {
+  assert.equal(geliefert({ ok: true, status: 200 }), true);
+  assert.equal(geliefert({ ok: true, status: 206 }), true);
+  assert.equal(geliefert({ ok: true, status: 404 }), false);
+  assert.equal(geliefert({ ok: true, status: 416 }), false);
+  assert.equal(geliefert({ ok: false, fehler: 'x' }), false);
+  assert.equal(geliefert(null), false);
+});
+
+test('Range: gesamtGroesse() liest bei 206 die Gesamtgröße aus Content-Range', () => {
+  assert.equal(gesamtGroesse(new Headers({ 'content-range': 'bytes 0-65535/240000', 'content-length': '65536' })), 240000);
+  assert.equal(gesamtGroesse(new Headers({ 'content-range': 'bytes 0-65535/*', 'content-length': '65536' })), 65536);
+  assert.equal(gesamtGroesse(new Headers({ 'content-length': '1234' })), 1234);
+  assert.equal(gesamtGroesse(new Headers({})), null);
+});
+
+test('Range: vorhandene security.txt bei 206-Antwort gilt als vorhanden', async () => {
+  const s = await rangeServer({ 'ziel.test/.well-known/security.txt': { body: SECURITY_TXT, typ: 'text/plain' } });
+  try {
+    const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
+    const st = b.find((x) => x.id === 'security-txt');
+    assert.equal(st.status, 'ok', st.titel);
+    assert.ok(s.ranges.some((r) => r && r.startsWith('bytes=0-')), 'Abruf sendet wirklich einen Range-Kopf');
+  } finally { await s.schliessen(); }
+});
+
+test('Range: fehlende security.txt bleibt „fehlt“, auch wenn die Fehlerseite mit 206 kommt', async () => {
+  const s = await rangeServer({});
+  try {
+    const b = await pruefeDateien(new URL('http://ziel.test/'), { abruf: s.abruf });
+    const st = b.find((x) => x.id === 'security-txt');
+    assert.equal(st.status, 'hinweis');
+    assert.equal(st.titel, 'security.txt fehlt');
+    // Und die 404-Seite als 206 meldet keine Geheimdatei.
+    assert.equal(b.find((x) => x.id === 'dateien').status, 'ok');
+  } finally { await s.schliessen(); }
+});
+
+test('Range: großes Vorschaubild (206, Teilinhalt) ist erreichbar, mit Maßen und echter Gesamtgröße', async () => {
+  const bild = png(1200, 630, 200_000);
+  const s = await rangeServer({ 'ziel.test/og.png': { body: bild, typ: 'image/png' } });
+  try {
+    const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/og.png"></head><body>x</body></html>';
+    const b = await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf });
+    const og = b.find((x) => x.id === 'og-image');
+    assert.equal(og.status, 'ok', `${og.titel}: ${og.detail}`);
+    assert.match(og.detail, /1200×630 px/);
+    assert.match(og.detail, /195 KB/);
+  } finally { await s.schliessen(); }
+});
+
+test('Range: og:image auf eine Fehlerseite (206 mit HTML) ist kein Bild und nie ok', async () => {
+  const s = await rangeServer({});
+  try {
+    const html = '<!doctype html><html><head><title>T</title><meta property="og:image" content="/weg.png"></head><body>x</body></html>';
+    const b = await pruefeVorschau(new URL('http://ziel.test/'), html, '', { abruf: s.abruf });
+    const og = b.find((x) => x.id === 'og-image');
+    assert.equal(og.status, 'problem');
+    assert.equal(og.titel, 'Vorschaubild ist kein Bild');
+  } finally { await s.schliessen(); }
+});

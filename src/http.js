@@ -20,6 +20,22 @@ export function gepinnterAgent(hostname, adresse) {
   return new Agent({ connect: { lookup: gepinnterLookup(hostname, adresse) } });
 }
 
+/**
+ * Gilt eine Antwort als geliefert? Kleine Abrufe senden einen Range-Kopf (nur den Anfang lesen);
+ * Server antworten dann mit 206 statt 200. Manche Hoster (z. B. Vercel) liefern so sogar
+ * Fehlerseiten mit 206 aus. Der Status allein trennt also nicht „da“ von „fehlt“: Wer 200/206
+ * als geliefert wertet, muss zusätzlich den Inhalt prüfen.
+ */
+export const geliefert = (r) => !!r?.ok && (r.status === 200 || r.status === 206);
+
+/** Gesamtgröße einer Antwort in Bytes: bei 206 aus Content-Range („bytes 0-511/12345“), sonst Content-Length. */
+export function gesamtGroesse(headers) {
+  const bereich = headers?.get?.('content-range') || '';
+  const m = bereich.match(/\/(\d+)\s*$/);
+  if (m) return Number(m[1]);
+  return Number(headers?.get?.('content-length')) || null;
+}
+
 export const USER_AGENT = 'Mozilla/5.0 (compatible; site-check/0.1; +https://github.com/CommsConnectgmbh/site-check)';
 const MAX_WEITERLEITUNGEN = 5;
 

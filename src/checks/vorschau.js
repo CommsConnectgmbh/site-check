@@ -2,7 +2,7 @@
 // Gelesen wird das ausgelieferte HTML, denn Vorschau-Dienste führen kein JavaScript aus.
 // Das Bild wird nur über den gepinnten, geprüften Abruf geholt und höchstens die ersten
 // 64 KB gelesen: genug für Typ und Maße, nie das ganze Bild.
-import { abrufen } from '../http.js';
+import { abrufen, geliefert, gesamtGroesse } from '../http.js';
 import { normalisiere } from '../ziel.js';
 import { befund, ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
@@ -129,7 +129,7 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   const r = await abruf(url.href, { maxBytes: MAX_BILD_BYTES, zeitlimitMs: 10_000, binaer: true, kopfzeilen: { accept: 'image/*,*/*;q=0.5' } });
   if (!r.ok) return kaputt(`${url.href.slice(0, 160)} nicht erreichbar (${r.fehler}).`);
   if (botSchutz(r)) return nichtPruefbar('og-image', 'vorschau', titel, `${abfrageGrund(botSchutz(r))} Link-Vorschauen scheitern daran vermutlich ebenso.`);
-  if (r.status !== 200) return kaputt(`${url.href.slice(0, 160)} antwortet mit Status ${r.status}.`);
+  if (!geliefert(r)) return kaputt(`${url.href.slice(0, 160)} antwortet mit Status ${r.status}.`);
 
   const typHeader = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const masse = bildMasse(r.text);
@@ -139,7 +139,7 @@ async function pruefeBild(seitenUrl, og, abruf, tippBild) {
   }
   const breite = masse?.breite || og.breite;
   const hoehe = masse?.hoehe || og.hoehe;
-  const groesse = Number(r.headers.get('content-length')) || null;
+  const groesse = gesamtGroesse(r.headers);
   const teile = [
     masse?.typ || typHeader,
     breite && hoehe ? `${breite}×${hoehe} px${masse?.breite ? '' : ' (laut og:image:width/height)'}` : 'Maße nicht ermittelbar',

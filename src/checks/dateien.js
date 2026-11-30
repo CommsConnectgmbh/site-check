@@ -2,7 +2,7 @@
 // Inhalt antwortet. Angefragt wird nur der Anfang (Range), ausgewertet und behalten werden
 // höchstens 512 Bytes, danach wird die Verbindung abgebrochen; nichts wird gespeichert.
 // Datenminimierung: Eine echte Geheimdatei kann Daten Dritter enthalten (z. B. backup.sql).
-import { abrufen } from '../http.js';
+import { abrufen, geliefert } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
 
@@ -27,7 +27,7 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
     // eine HTML-Abfrageseite passt ohnehin auf keines der Muster.
     const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
     if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
-    if (!r.ok || (r.status !== 200 && r.status !== 206)) return;
+    if (!geliefert(r)) return;
     if (k.muster.test(r.text)) gefunden.push(k);
   }));
   for (const k of gefunden) {
@@ -41,7 +41,7 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
 
   const st = await abruf(new URL('/.well-known/security.txt', url.origin).href, { maxBytes: 4096, folgen: true });
   if (st.ok && botSchutz(st)) b.push(nichtPruefbar('security-txt', 'sicherheit', 'security.txt', abfrageGrund(botSchutz(st))));
-  else if (st.ok && st.status === 200 && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
+  else if (geliefert(st) && /^contact:/im.test(st.text)) b.push(ok('security-txt', 'sicherheit', 'security.txt vorhanden'));
   else b.push(hinweis('security-txt', 'sicherheit', 'security.txt fehlt', 'Sicherheitsforscher finden keinen Meldeweg.', '/.well-known/security.txt mit Contact und Expires anlegen.'));
   return b;
 }
