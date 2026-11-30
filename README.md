@@ -62,6 +62,6 @@ MIT © Comms Connect GmbH
 
 ### Identifying the checker
 
-`pruefe(domain, { userAgent })` sets the User-Agent for every request, including the headless browser's. Hosted deployments should point it at a page that explains the check and how site owners can opt out. File probes read at most 512 bytes and never store content.
+`pruefe(domain, { userAgent })` sets the User-Agent for every request, including the headless browser's. Hosted deployments should point it at a page that explains the check and how site owners can opt out. File probes request only the first bytes (Range), evaluate and keep at most 512 bytes, then close the connection; content is never stored. All requests are read-only: only GET and HEAD, never a request body, and the headless browser blocks every other method locally. The separate TLS certificate check uses the same host filter, address checks and pinning.
 
 `pruefe(domain, { hostErlaubt })` takes an optional host filter (for example an opt-out list). It is checked for the target, for every request (including the headless browser's) and for every hop of a redirect chain, before DNS resolution.

@@ -101,12 +101,15 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       const u = new URL(req.url());
       if (u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return route.abort();
+      // Rein passiv: Skripte der Seite dürfen nichts senden (POST, PUT, DELETE, Beacons, Formulare).
+      // Solche Anfragen werden lokal abgebrochen und erreichen nie das Netz.
+      if (req.method() !== 'GET' && req.method() !== 'HEAD') return route.abort('blockedbyclient');
       if (++zaehler > MAX_ANFRAGEN) return route.abort();
       const kopf = { ...req.headers() };
       for (const k of ['host', 'connection', 'content-length', 'accept-encoding']) delete kopf[k];
       const r = await abruf(u.href, {
         methode: req.method(), folgen: true, binaer: true, maxBytes: 8_000_000, zeitlimitMs: 12_000,
-        kopfzeilen: kopf, koerper: req.postDataBuffer() ?? undefined, signal: ende.signal,
+        kopfzeilen: kopf, signal: ende.signal,
       });
       let hauptNavigation = false;
       try { hauptNavigation = req.isNavigationRequest() && !req.frame().parentFrame(); } catch { /* kein Frame */ }

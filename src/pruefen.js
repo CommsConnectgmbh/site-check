@@ -62,7 +62,8 @@ export async function pruefe(eingabe, optionen = {}) {
     return basisAbruf(u, { ...o, ...zusatz, ...(hostErlaubt ? { hostErlaubt } : {}) });
   };
   const abruf = drossel.umhuelle(mitKennung);
-  const zertifikatHolen = (host) => drossel.mit(host, () => (optionen.zertifikat || zertifikat)(host)).catch((e) => ({ fehler: e.message }));
+  // Eigener TLS-Netzweg: gleiche Sperrprüfung und gleicher Resolver wie der Abruf.
+  const zertifikatHolen = (host) => drossel.mit(host, () => (optionen.zertifikat || zertifikat)(host, { aufloeser: optionen.aufloeser, hostErlaubt })).catch((e) => ({ fehler: e.message }));
   optionen = { ...optionen, abruf };
   const ctx = { abruf, zertifikatHolen };
 

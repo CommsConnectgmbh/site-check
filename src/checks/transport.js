@@ -5,16 +5,24 @@ import { pruefeAufloesung } from '../ziel.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
 import { botSchutz, abfrageGrund } from '../abfrage.js';
 
-export async function zertifikat(hostname, zeitlimitMs = 8000) {
-  // Direkt mit der geprüften Adresse verbinden (SNI = Domain), kein zweites Auflösen.
+/**
+ * TLS-Zertifikat lesen. Eigener Netzweg neben abrufen(), mit denselben Schutzregeln:
+ * Sperrprüfung vor DNS, jede DNS-Antwort gegen private/reservierte Bereiche geprüft
+ * (pruefeAufloesung), Verbindung nur zur geprüften Adresse (gepinnt, SNI = Domain),
+ * fester Port 443, nur Handshake (keine Anwendungsdaten gesendet).
+ * verbinde ist nur für Tests ersetzbar.
+ */
+export async function zertifikat(hostname, { zeitlimitMs = 8000, aufloeser, hostErlaubt, verbinde = tls.connect } = {}) {
+  if (typeof zeitlimitMs !== 'number') zeitlimitMs = 8000;
+  if (hostErlaubt && !hostErlaubt(hostname)) return { fehler: 'Ziel für Prüfungen gesperrt.' };
   let adresse;
   try {
-    [adresse] = await pruefeAufloesung(hostname);
+    [adresse] = await pruefeAufloesung(hostname, aufloeser);
   } catch (e) {
     return { fehler: e.message };
   }
   return new Promise((resolve) => {
-    const sock = tls.connect({ host: adresse, port: 443, servername: hostname, timeout: zeitlimitMs }, () => {
+    const sock = verbinde({ host: adresse.address ?? adresse, port: 443, servername: hostname, timeout: zeitlimitMs }, () => {
       const cert = sock.getPeerCertificate();
       const autorisiert = sock.authorized;
       const fehler = sock.authorizationError ? String(sock.authorizationError) : null;

@@ -1,5 +1,6 @@
 // Versehentlich öffentliche Dateien. Geprüft wird nur, ob die Datei mit typischem
-// Inhalt antwortet; gelesen werden höchstens die ersten 512 Bytes, nichts wird gespeichert.
+// Inhalt antwortet. Angefragt wird nur der Anfang (Range), ausgewertet und behalten werden
+// höchstens 512 Bytes, danach wird die Verbindung abgebrochen; nichts wird gespeichert.
 // Datenminimierung: Eine echte Geheimdatei kann Daten Dritter enthalten (z. B. backup.sql).
 import { abrufen } from '../http.js';
 import { ok, problem, hinweis, nichtPruefbar } from '../befund.js';
@@ -26,7 +27,7 @@ export async function pruefeDateien(url, { abruf = abrufen } = {}) {
     // eine HTML-Abfrageseite passt ohnehin auf keines der Muster.
     const r = await abruf(new URL(k.pfad, url.origin).href, { maxBytes: 512, zeitlimitMs: 8000, folgen: false });
     if (r.ok && botSchutz(r)) { geblockt.push(botSchutz(r)); return; }
-    if (!r.ok || r.status !== 200) return;
+    if (!r.ok || (r.status !== 200 && r.status !== 206)) return;
     if (k.muster.test(r.text)) gefunden.push(k);
   }));
   for (const k of gefunden) {

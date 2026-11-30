@@ -36,6 +36,11 @@ const MAX_WEITERLEITUNGEN = 5;
 export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeitlimitMs = 10_000, folgen = true, aufloeser, kopfzeilen = {}, koerper, binaer = false, signal, hostErlaubt, verbinde = gepinnterAgent } = {}) {
   let aktuell = typeof url === 'string' ? new URL(url) : url;
   const kette = [];
+  // Rein passiv: nur lesende Methoden, nie ein Anfrage-Körper.
+  if (methode !== 'GET' && methode !== 'HEAD') {
+    return { ok: false, fehler: `Methode ${methode} nicht erlaubt (nur lesende Abrufe).`, url: aktuell.href, kette };
+  }
+  koerper = undefined;
   for (let i = 0; i <= MAX_WEITERLEITUNGEN; i++) {
     let adressen;
     if (hostErlaubt && !hostErlaubt(aktuell.hostname)) {
@@ -62,7 +67,8 @@ export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeit
         redirect: 'manual',
         signal: ctrl.signal,
         dispatcher: agent,
-        headers: { 'user-agent': USER_AGENT, accept: '*/*', ...kopfzeilen },
+        // Kleine Limits (Datei-Proben): Server bitten, nur den Anfang zu senden.
+        headers: { 'user-agent': USER_AGENT, accept: '*/*', ...(maxBytes <= 65_536 && methode === 'GET' ? { range: `bytes=0-${maxBytes - 1}` } : {}), ...kopfzeilen },
         body: koerper,
       });
     } catch (e) {
@@ -84,11 +90,14 @@ export async function abrufen(url, { methode = 'GET', maxBytes = 2_000_000, zeit
       const teile = [];
       let gelesen = 0;
       try {
+        // Nur bis maxBytes behalten; danach sofort abbrechen (finally: cancel schließt die Verbindung).
         while (gelesen < maxBytes) {
           const { done, value } = await reader.read();
           if (done) break;
-          teile.push(value);
-          gelesen += value.length;
+          const rest = maxBytes - gelesen;
+          const teil = value.length > rest ? value.subarray(0, rest) : value;
+          teile.push(teil);
+          gelesen += teil.length;
         }
       } catch {
         // Abbruch durch Zeitlimit: Gelesenes behalten
