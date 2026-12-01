@@ -116,6 +116,8 @@ export function pruefeImpressumText(text) {
   return b;
 }
 
+const VERTRAGSARTIKEL_6 = /\b(?:Artikel|Art\.)\s?6\b(?=(?:\.\d+){0,3}(?: (?:Abs\.|Absatz|S\.|Satz|Nr\.|Ziff\.|Ziffer|lit\.|Buchstabe) \w+| ?\(\w+\)){0,3} (?:(?:des|dieses|unseres|ihres|eines) (?:vorliegenden |geltenden )?Vertrag(?:s|es)?|(?:(?:der|unserer|ihrer|dieser|of (?:our|the)) )?(?:jeweils )?(?:(?:allgemeinen|geltenden|aktuellen|vorliegenden) )?(?:AGB|Geschäftsbedingungen|Nutzungsbedingungen|Lizenzbedingungen|Satzung|Terms))\b)/gi;
+
 export function pruefeDatenschutzText(roh, erkannteDienste = []) {
   const b = [];
   const text = normalisiereText(roh);
@@ -126,10 +128,12 @@ export function pruefeDatenschutzText(roh, erkannteDienste = []) {
       !/\b(?:rights? (?:of|to) (?:access|erasure|deletion|rectification|correction|objection|object|restriction|restrict|be forgotten|(?:data )?portability)|data subject rights|rights under (?:the )?GDPR|your (?:data[- ]protection|privacy) rights|(?:request|ask for) (?:a )?copy of (?:(?:your|the) )?personal data)\b/i.test(text)) fehlt.push('Betroffenenrechte');
   if (!/(Aufsichtsbehörde|Beschwerderecht)/i.test(text) &&
       !/\b(?:(?:supervisory|data protection) authority|(?:complaints?|complain) [^.!?\n]{0,40}\b(?:to|with|before|at) [^.!?\n]{0,60}\b(?:authority|commissioner|regulator|ICO|CNIL))\b/i.test(text)) fehlt.push('Beschwerderecht bei der Aufsichtsbehörde');
+  // Ignore only the contractual citation while preserving distance and punctuation for other citations.
+  const rechtsgrundlagenText = text.replace(VERTRAGSARTIKEL_6, (fundstelle) => fundstelle.slice(0, -1) + ' ');
   if (!/Rechtsgrundlage|\b(?:lawful basis|legal bas[ie]s)\b/i.test(text) &&
-      !/\bArtikel\s?6\b/i.test(text) &&
-      !(deutscheRechte && /Art\.\s?6/i.test(text)) &&
-      !/\b(?:(?:Art\. ?|Article )6\b(?:[^.!?\n]|(?<=\b(?:abs|para|lit))\.){0,40}\b(?:GDPR|DSGVO|General Data Protection Regulation|Datenschutz-Grundverordnung)\b|(?:GDPR|DSGVO|General Data Protection Regulation|Datenschutz-Grundverordnung)\b[^.!?\n]{0,40}\b(?:Art\. ?|Article )6\b)/i.test(text)) fehlt.push('Rechtsgrundlagen');
+      !/\bArtikel\s?6\b/i.test(rechtsgrundlagenText) &&
+      !(deutscheRechte && /\bArt\.\s?6\b/i.test(rechtsgrundlagenText)) &&
+      !/\b(?:(?:Art\. ?|Article )6\b(?:[^.!?\n]|(?<=\b(?:abs|para|lit))\.){0,40}\b(?:GDPR|DSGVO|General Data Protection Regulation|Datenschutz-Grundverordnung)\b|(?:GDPR|DSGVO|General Data Protection Regulation|Datenschutz-Grundverordnung)\b[^.!?\n]{0,40}\b(?:Art\. ?|Article )6\b)/i.test(rechtsgrundlagenText)) fehlt.push('Rechtsgrundlagen');
   if (fehlt.length) {
     b.push(hinweis('datenschutz-angaben', 'recht', 'Datenschutzerklärung: Angaben nicht erkennbar', `Nicht gefunden: ${fehlt.join(', ')}.`, 'Angaben nach Art. 13 DSGVO ergänzen.'));
   } else b.push(ok('datenschutz-angaben', 'recht', 'Datenschutzerklärung: Kernangaben erkennbar'));

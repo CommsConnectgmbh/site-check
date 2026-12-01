@@ -148,3 +148,54 @@ test('Datenschutz deutsch: Artikel 6 zählt ausgeschrieben als Rechtsgrundlage',
     assert.equal(fehlend(t + fundstelle), '', fundstelle);
   }
 });
+
+const DEUTSCH_OHNE_RECHTSGRUNDLAGE = 'Verantwortlicher: X. Sie haben ein Recht auf Auskunft. Beschwerden nimmt die Aufsichtsbehörde entgegen. ';
+
+for (const fundstelle of [
+  'Es gilt Artikel 6 unserer AGB.',
+  'Artikel 6 der Allgemeinen Geschäftsbedingungen',
+  'Artikel 6 unserer Nutzungsbedingungen',
+  'Artikel 6 des Vertrags',
+  'Art. 6 unserer AGB',
+  'Art. 6 der Nutzungsbedingungen',
+  'Art. 6 Abs. 1 der Lizenzbedingungen',
+  'Artikel 6 Absatz 1 Buchstabe b der Satzung',
+  'Art. 6 of our Terms',
+  'Zur DSGVO siehe Art. 6 unserer AGB.',
+  'Artikel 6 dieses Vertrags',
+  'Art. 6 unseres Vertrags',
+  'Art. 6.2 der AGB',
+  'Artikel 6.2 unserer AGB',
+  'Art. 6 Ziffer 2 unserer AGB',
+  'Art. 6 Abs. 1 S. 1 der AGB',
+  'Art. 6 der Allgemeinen Nutzungsbedingungen',
+  'Art. 6 der jeweils geltenden AGB',
+]) {
+  test(`Explicit contractual citation does not supply a legal basis: ${fundstelle}`, () => {
+    const befund = angaben(DEUTSCH_OHNE_RECHTSGRUNDLAGE + fundstelle);
+    assert.equal(befund.status, 'hinweis');
+    assert.equal(befund.detail, 'Nicht gefunden: Rechtsgrundlagen.');
+  });
+}
+
+for (const fundstelle of [
+  'Art. 6 der Datenschutz-Grundverordnung',
+  'Art. 6 Abs. 1 lit. f DSGVO',
+  'Artikel 6 Absatz 1 Buchstabe b',
+  'Artikel 6 DSGVO',
+  'gemäß Artikel 6 Abs. 1 lit. b DSGVO zur Erfüllung des Vertrags',
+  'Artikel 6 Abs. 1 lit. f der Datenschutz-Grundverordnung, siehe auch unsere AGB',
+  'Artikel 6 unserer AGB regelt die Lieferung. Die Verarbeitung erfolgt nach Art. 6 Abs. 1 lit. a DSGVO.',
+  'Artikel 6. Unsere AGB sind separat abrufbar.',
+  'Rechtsgrundlage',
+]) {
+  test(`Legal basis remains detectable: ${fundstelle}`, () => {
+    assert.equal(angaben(DEUTSCH_OHNE_RECHTSGRUNDLAGE + fundstelle).status, 'ok');
+  });
+}
+
+test('English Article 6 still requires GDPR context', () => {
+  const text = 'Data controller. Right of access. Supervisory authority. ';
+  assert.equal(angaben(text + 'Article 6(1) of our Terms').detail, 'Nicht gefunden: Rechtsgrundlagen.');
+  assert.equal(angaben(text + 'Article 6(1)(f) GDPR').status, 'ok');
+});
