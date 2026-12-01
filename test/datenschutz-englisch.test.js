@@ -194,8 +194,54 @@ for (const fundstelle of [
   });
 }
 
-test('English Article 6 still requires GDPR context', () => {
-  const text = 'Data controller. Right of access. Supervisory authority. ';
-  assert.equal(angaben(text + 'Article 6(1) of our Terms').detail, 'Nicht gefunden: Rechtsgrundlagen.');
-  assert.equal(angaben(text + 'Article 6(1)(f) GDPR').status, 'ok');
-});
+const ENGLISH_WITHOUT_LEGAL_BASIS = 'Data controller. Right of access. Supervisory authority. ';
+
+for (const citation of [
+  'Article 6(1) of our Terms',
+  'In line with the GDPR, Article 6 of our Terms applies.',
+  'Article 6 of our Terms applies under the GDPR.',
+  'Under GDPR Article 6(1) of our Terms and Conditions governs payments.',
+  'Article 6 of the Terms of Service applies under GDPR.',
+  'GDPR requires Article 6 of our Terms of Use to apply.',
+  'Art. 6 of our Terms applies under GDPR.',
+  'Under GDPR, Article 6.2 of this Agreement governs payments.',
+  'Under GDPR, Article 6 of the Contract governs payments.',
+  'Under GDPR, Art. 6 of this Agreement governs payments.',
+  'Under GDPR, Article 6 of these Terms governs payments.',
+  'Under GDPR, Article 6 of your Terms governs payments.',
+  'Under GDPR, Article 6 para. 2 of our Terms governs payments.',
+  'Under GDPR, Article 6 para 2 of our Terms governs payments.',
+  'Under GDPR, Article 6, paragraph 2, of our Terms governs payments.',
+  'Under GDPR, Article 6 sentence 2 of our Terms governs payments.',
+  'Under GDPR, Article 6 of the Service Agreement governs payments.',
+  'Under GDPR, Article 6 of our User Agreement governs payments.',
+  'Under GDPR, Article 6 of the Master Services Agreement governs payments.',
+  'Under GDPR, Article 6 of our General Terms and Conditions governs payments.',
+  'Under GDPR, Article 6 of our Customer Terms governs payments.',
+  'Under GDPR, Article 6 of our T&Cs governs payments.',
+  'Under GDPR, Article 6 of the EULA governs payments.',
+  'Nach der DSGVO gilt Artikel 6 unserer AGB.',
+  'Artikel 6 unserer AGB gilt neben der DSGVO.',
+]) {
+  test(`Contractual citation alone leaves the legal basis missing: ${citation}`, () => {
+    const finding = angaben(ENGLISH_WITHOUT_LEGAL_BASIS + citation);
+    assert.equal(finding.detail, 'Nicht gefunden: Rechtsgrundlagen.');
+    assert.equal(finding.status, 'hinweis');
+  });
+}
+
+for (const citation of [
+  'Article 6(1)(f) GDPR',
+  'Article 6 of the GDPR',
+  'Article 6 of the General Data Protection Regulation',
+  'Article 6(1)(b) of the General Data Protection Regulation',
+  'Article 6(1)(b) GDPR (performance of a contract)',
+  'on the basis of Article 6(1)(b) of the GDPR, as described in our Terms',
+  'Article 6 of our Terms governs delivery. We process data under Article 6(1)(a) GDPR.',
+  'Article 6 of our Terms governs payments, while Article 6(1)(a) GDPR governs processing.',
+  'Article 6(1)(b) GDPR is mentioned in Article 6 of our Terms.',
+]) {
+  test(`GDPR citation supplies the legal basis: ${citation}`, () => {
+    assert.equal(angaben(ENGLISH_WITHOUT_LEGAL_BASIS + citation).status, 'ok');
+  });
+}

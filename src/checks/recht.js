@@ -116,7 +116,7 @@ export function pruefeImpressumText(text) {
   return b;
 }
 
-const VERTRAGSARTIKEL_6 = /\b(?:Artikel|Art\.)\s?6\b(?=(?:\.\d+){0,3}(?: (?:Abs\.|Absatz|S\.|Satz|Nr\.|Ziff\.|Ziffer|lit\.|Buchstabe) \w+| ?\(\w+\)){0,3} (?:(?:des|dieses|unseres|ihres|eines) (?:vorliegenden |geltenden )?Vertrag(?:s|es)?|(?:(?:der|unserer|ihrer|dieser|of (?:our|the)) )?(?:jeweils )?(?:(?:allgemeinen|geltenden|aktuellen|vorliegenden) )?(?:AGB|Geschäftsbedingungen|Nutzungsbedingungen|Lizenzbedingungen|Satzung|Terms))\b)/gi;
+const VERTRAGSARTIKEL_6 = /\b(?:Artikel|Article|Art\.)\s?6\b(?=(?:\.\d+){0,3}(?:,? (?:Abs\.|Absatz|S\.|Satz|Nr\.|Ziff\.|Ziffer|lit\.|Buchstabe|para\.?|paragraph|sentence) \w+| ?\(\w+\)){0,3},? (?:of (?:our|your|the|this|these) (?:(?:(?:General|User|Customer) )?Terms|(?:(?:User|Service|Master Services) )?Agreement|Contract|T&Cs?|EULA)|(?:des|dieses|unseres|ihres|eines) (?:vorliegenden |geltenden )?Vertrag(?:s|es)?|(?:(?:der|unserer|ihrer|dieser|of (?:our|the)) )?(?:jeweils )?(?:(?:allgemeinen|geltenden|aktuellen|vorliegenden) )?(?:AGB|Geschäftsbedingungen|Nutzungsbedingungen|Lizenzbedingungen|Satzung|Terms))\b)/gi;
 
 export function pruefeDatenschutzText(roh, erkannteDienste = []) {
   const b = [];
