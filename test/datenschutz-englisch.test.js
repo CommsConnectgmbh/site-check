@@ -29,7 +29,7 @@ test('Datenschutz englisch: einzelne Formulierungen zählen je Angabe', () => {
   for (const r of ['right of access', 'right to erasure', 'right to rectification', 'right to object', 'data subject rights', 'rights under GDPR', 'rights under the GDPR', 'your data protection rights', 'your privacy rights']) {
     assert.equal(angaben(`${basis}Lawful basis: contract. Supervisory authority. ${r}.`).status, 'ok', r);
   }
-  for (const g of ['legal basis', 'lawful basis', 'legal bases', 'Article 6 GDPR', 'Art. 6 GDPR', 'Article 6(1)(f)', 'GDPR Article 6']) {
+  for (const g of ['legal basis', 'lawful basis', 'legal bases', 'Article 6 GDPR', 'Art. 6 GDPR', 'Article 6(1)(f) GDPR', 'GDPR Article 6']) {
     assert.equal(angaben(`${basis}Right of access. Supervisory authority. ${g}.`).status, 'ok', g);
   }
   for (const s of ['supervisory authority', 'file a complaint with the data protection authority']) {
@@ -57,6 +57,29 @@ test('Datenschutz englisch: Artikel 6 der AGB zählt nicht als Rechtsgrundlage',
   const t = 'Data controller. Right of access. Supervisory authority. ';
   for (const s of ['Article 6 of our Terms covers delivery.', 'Art. 6 of our Terms covers delivery.']) {
     assert.equal(fehlend(t + s), 'Rechtsgrundlagen', s);
+  }
+});
+
+test('Datenschutz englisch: Article 6 mit Absatzklammer und ohne Datenschutzbezug zählt nicht', () => {
+  const t = 'Data controller. Right of access. Supervisory authority. ';
+  for (const s of [
+    'Article 6(1) of our Terms covers delivery.',
+    'Article 6(1)(f).',
+    'Art. 6(1) of our Terms covers delivery.',
+    'Article 6(1). GDPR applies to this site.',
+    'GDPR applies to this site. Article 6(1) of our Terms covers delivery.',
+    'Article 6(1) ' + 'covers delivery and payment under our terms '.repeat(2) + 'GDPR.',
+  ]) {
+    assert.equal(fehlend(t + s), 'Rechtsgrundlagen', s);
+  }
+});
+
+test('Datenschutz englisch: Article 6 zählt mit Datenschutzbezug im selben Satz', () => {
+  const t = 'Data controller. Right of access. Supervisory authority. ';
+  for (const gesetz of ['GDPR', 'General Data Protection Regulation', 'DSGVO', 'Datenschutz-Grundverordnung']) {
+    for (const s of [`Article 6(1)(f) of the ${gesetz}.`, `Under the ${gesetz}, Article 6 applies.`]) {
+      assert.equal(fehlend(t + s), '', s);
+    }
   }
 });
 
@@ -105,4 +128,23 @@ test('Datenschutz deutsch: fehlende Angaben werden weiter gemeldet', () => {
 test('Datenschutz deutsch: Art. 6 Abs. 1 lit. b DSGVO zählt als Rechtsgrundlage', () => {
   const t = 'Verantwortlicher: X. Auskunft. Aufsichtsbehörde. Die Verarbeitung erfolgt nach Art. 6 Abs. 1 lit. b DSGVO.';
   assert.equal(fehlend(t), '');
+});
+
+test('Datenschutz deutsch: vollständige Kernangaben bleiben gegenüber c8872f6 vollständig', () => {
+  // Erwartete Befunde aus pruefeDatenschutzText in c8872f6.
+  const historisch = [
+    ['Verantwortlicher: X. Sie haben ein Recht auf Auskunft. Sie können sich bei der Aufsichtsbehörde beschweren. Die Verarbeitung erfolgt nach Art. 6 der Datenschutz-Grundverordnung.', 'ok'],
+    ['Die verantwortliche Stelle ist X. Sie können die Berichtigung Ihrer Daten verlangen. Ihnen steht ein Beschwerderecht zu. Wir verarbeiten Ihre Daten nach Art. 6 Abs. 1 lit. f.', 'ok'],
+    ['Verantwortliche: X. Sie haben ein Recht auf Löschung. Beschwerden nimmt die zuständige Aufsichtsbehörde entgegen. Maßgeblich ist Art. 6 DSGVO.', 'ok'],
+    ['Verantwortliche Stelle: X. Sie haben ein Recht auf Widerspruch. Es besteht ein Beschwerderecht. Die Verarbeitung erfolgt nach Art. 6.', 'ok'],
+    ['Data controller: X. Ihre Rechte ergeben sich aus Art. 15. Beschwerden richten Sie an die supervisory authority. Wir verarbeiten Ihre Daten nach Art.6.', 'ok'],
+  ];
+  assert.deepEqual(historisch.map(([t]) => angaben(t).status), historisch.map(([, status]) => status));
+});
+
+test('Datenschutz deutsch: Artikel 6 zählt ausgeschrieben als Rechtsgrundlage', () => {
+  const t = 'Verantwortlicher: X. Auskunft. Aufsichtsbehörde. Die Verarbeitung erfolgt nach ';
+  for (const fundstelle of ['Artikel 6.', 'Artikel 6 der Datenschutz-Grundverordnung.']) {
+    assert.equal(fehlend(t + fundstelle), '', fundstelle);
+  }
 });
