@@ -121,9 +121,12 @@ export function pruefeDatenschutzText(roh, erkannteDienste = []) {
   const text = normalisiereText(roh);
   const fehlt = [];
   if (!/(Verantwortliche|Verantwortlicher|verantwortliche Stelle|controller)/i.test(text)) fehlt.push('Verantwortlicher');
-  if (!/(Auskunft|Berichtigung|Löschung|Widerspruch|Art\.\s?15|right (of|to) (access|erasure|rectification|object|restrict|be forgotten|data portability)|rights? of (access|erasure|rectification)|data subject rights|\byour (data[- ]protection |privacy )?rights\b)/i.test(text)) fehlt.push('Betroffenenrechte');
-  if (!/(Aufsichtsbehörde|Beschwerderecht|supervisory authority|lodge a complaint|file a complaint|right to complain)/i.test(text)) fehlt.push('Beschwerderecht bei der Aufsichtsbehörde');
-  if (!/(Rechtsgrundlage|Art\.\s?6|Article 6\b|lawful basis|legal bas[ie]s)/i.test(text)) fehlt.push('Rechtsgrundlagen');
+  if (!/(Auskunft|Berichtigung|Löschung|Widerspruch|Art\.\s?15)/i.test(text) &&
+      !/\b(?:rights? (?:of|to) (?:access|erasure|deletion|rectification|correction|objection|object|restriction|restrict|be forgotten|(?:data )?portability)|data subject rights|rights under (?:the )?GDPR|your (?:data[- ]protection|privacy) rights|(?:request|ask for) (?:a )?copy of (?:(?:your|the) )?personal data)\b/i.test(text)) fehlt.push('Betroffenenrechte');
+  if (!/(Aufsichtsbehörde|Beschwerderecht)/i.test(text) &&
+      !/\b(?:(?:supervisory|data protection) authority|(?:complaints?|complain) [^.!?\n]{0,40}\b(?:to|with|before|at) [^.!?\n]{0,60}\b(?:authority|commissioner|regulator|ICO|CNIL))\b/i.test(text)) fehlt.push('Beschwerderecht bei der Aufsichtsbehörde');
+  if (!/Rechtsgrundlage|\b(?:lawful basis|legal bas[ie]s)\b/i.test(text) &&
+      !/\b(?:(?:Art\. ?|Article )6\b(?: ?\( ?[1-9]\d? ?\)|(?:[^.!?\n]|(?<=\b(?:abs|para|lit))\.){0,40}\b(?:GDPR|DSGVO)\b)|(?:GDPR|DSGVO)\b[^.!?\n]{0,40}\b(?:Art\. ?|Article )6\b)/i.test(text)) fehlt.push('Rechtsgrundlagen');
   if (fehlt.length) {
     b.push(hinweis('datenschutz-angaben', 'recht', 'Datenschutzerklärung: Angaben nicht erkennbar', `Nicht gefunden: ${fehlt.join(', ')}.`, 'Angaben nach Art. 13 DSGVO ergänzen.'));
   } else b.push(ok('datenschutz-angaben', 'recht', 'Datenschutzerklärung: Kernangaben erkennbar'));
