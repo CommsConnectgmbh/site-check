@@ -121,9 +121,9 @@ export function pruefeDatenschutzText(roh, erkannteDienste = []) {
   const text = normalisiereText(roh);
   const fehlt = [];
   if (!/(Verantwortliche|Verantwortlicher|verantwortliche Stelle|controller)/i.test(text)) fehlt.push('Verantwortlicher');
-  if (!/(Auskunft|Berichtigung|Löschung|Widerspruch|Art\.\s?15)/i.test(text)) fehlt.push('Betroffenenrechte');
-  if (!/(Aufsichtsbehörde|Beschwerderecht|supervisory authority)/i.test(text)) fehlt.push('Beschwerderecht bei der Aufsichtsbehörde');
-  if (!/(Rechtsgrundlage|Art\.\s?6|lawful basis)/i.test(text)) fehlt.push('Rechtsgrundlagen');
+  if (!/(Auskunft|Berichtigung|Löschung|Widerspruch|Art\.\s?15|right (of|to) (access|erasure|rectification|object|restrict|be forgotten|data portability)|rights? of (access|erasure|rectification)|data subject rights|\byour (data[- ]protection |privacy )?rights\b)/i.test(text)) fehlt.push('Betroffenenrechte');
+  if (!/(Aufsichtsbehörde|Beschwerderecht|supervisory authority|lodge a complaint|file a complaint|right to complain)/i.test(text)) fehlt.push('Beschwerderecht bei der Aufsichtsbehörde');
+  if (!/(Rechtsgrundlage|Art\.\s?6|Article 6\b|lawful basis|legal bas[ie]s)/i.test(text)) fehlt.push('Rechtsgrundlagen');
   if (fehlt.length) {
     b.push(hinweis('datenschutz-angaben', 'recht', 'Datenschutzerklärung: Angaben nicht erkennbar', `Nicht gefunden: ${fehlt.join(', ')}.`, 'Angaben nach Art. 13 DSGVO ergänzen.'));
   } else b.push(ok('datenschutz-angaben', 'recht', 'Datenschutzerklärung: Kernangaben erkennbar'));
