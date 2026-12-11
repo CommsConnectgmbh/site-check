@@ -12,13 +12,15 @@ It looks at a site the way any visitor's browser does, and reports what it finds
 
 The results are hints, not legal advice.
 
+The security check also detects WordPress, visible core versions, and plugins and themes referenced by the page. It uses the HTML and script or stylesheet URLs already available to the checker, with no extra requests to the site. Core versions are compared with the public WordPress.org directory. The plugin lookup sends only the plugin slug to `api.wordpress.org`, without the checked site's domain, URLs, or referrer. An outdated version is a maintenance signal and does not establish a vulnerability. Set `wordpress: false` in the options passed to `pruefe()` to disable this check.
+
 ## Passive only, by design
 
 site-check never attacks anything. It does not try IDs, guess login codes, open admin panels or read databases. Those tests are only legitimate on systems you own or are allowed to test, so they are not part of this tool.
 
-It also protects itself from being misused against internal networks: only public domains on ports 80/443, no IP addresses, every DNS answer is checked against private and reserved ranges, and every connection (including all requests of the headless browser) is pinned to the address that was checked, so DNS rebinding does not work.
+It also protects itself from being misused against internal networks: only public domains on ports 80/443, no IP addresses, every DNS answer is checked against private and reserved ranges, and every connection made to inspect the site (including requests from the headless browser) is pinned to the address that was checked, so DNS rebinding does not work.
 
-Sites behind a bot challenge (Vercel, Cloudflare …) are reported as **not checkable** instead of producing false findings. This applies to every check that reads a response: if the start page, a probe, a script, the headless browser or the preview image gets a challenge page, that check reports `nicht_pruefbar` instead of judging the challenge page's headers or content. To avoid triggering such challenges itself, site-check sends at most two requests at a time to the same host, with a short pause between them.
+Sites behind a bot challenge (Vercel, Cloudflare …) are reported as **not checkable** instead of producing false findings. This applies to every check that reads a response: if the start page, a probe, a script, the headless browser or the preview image gets a challenge page, that check reports `nicht_pruefbar` instead of judging the challenge page's headers or content. To avoid triggering such challenges itself, site-check sends at most two requests at a time to the same host when inspecting the site, with a short pause between them.
 
 ## Usage
 
@@ -62,6 +64,6 @@ MIT © Comms Connect GmbH
 
 ### Identifying the checker
 
-`pruefe(domain, { userAgent })` sets the User-Agent for every request, including the headless browser's. Hosted deployments should point it at a page that explains the check and how site owners can opt out. File probes request only the first bytes (Range), evaluate and keep at most 512 bytes, then close the connection; content is never stored. All requests are read-only: only GET and HEAD, never a request body, and the headless browser blocks every other method locally. The separate TLS certificate check uses the same host filter, address checks and pinning.
+`pruefe(domain, { userAgent })` sets the User-Agent for site requests, including the headless browser's. Hosted deployments should point it at a page that explains the check and how site owners can opt out. File probes request only the first bytes (Range), evaluate and keep at most 512 bytes, then close the connection; content is never stored. All requests are read-only: only GET and HEAD, never a request body, and the headless browser blocks every other method locally. The separate TLS certificate check uses the same host filter, address checks and pinning.
 
-`pruefe(domain, { hostErlaubt })` takes an optional host filter (for example an opt-out list). It is checked for the target, for every request (including the headless browser's) and for every hop of a redirect chain, before DNS resolution.
+`pruefe(domain, { hostErlaubt })` takes an optional host filter (for example an opt-out list). It is checked for the target, for every request made to inspect the site (including the headless browser's) and for every hop of a redirect chain, before DNS resolution.

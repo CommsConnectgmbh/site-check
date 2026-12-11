@@ -6,6 +6,7 @@ import { erzeugeDrossel } from './drossel.js';
 import { pruefeHeader } from './checks/header.js';
 import { pruefeDateien } from './checks/dateien.js';
 import { pruefeGeheimnisse } from './checks/geheimnisse.js';
+import { pruefeWordPress } from './checks/wordpress.js';
 import { pruefeVorschau } from './checks/vorschau.js';
 import { ladeSeite, werteBrowserAus, ordneEin } from './checks/browser.js';
 import {
@@ -36,7 +37,8 @@ async function textVon(url, optionen) {
 
 /**
  * optionen: abruf (Standard: gepinnter Abruf), aufloeser, zertifikat (Abruf des TLS-Zertifikats),
- * drosselung ({ gleichzeitig, abstandMs, maxWarteMs }) sowie Browser-Optionen für ladeSeite.
+ * drosselung ({ gleichzeitig, abstandMs, maxWarteMs }), wordpress (false zum Abschalten),
+ * wpVerzeichnis (Versionsabgleich) sowie Browser-Optionen für ladeSeite.
  */
 export async function pruefe(eingabe, optionen = {}) {
   const url = await pruefeZiel(eingabe, optionen.aufloeser);
@@ -111,6 +113,14 @@ export async function pruefe(eingabe, optionen = {}) {
   const browserGeblockt = !seite.fehler && !!seite.abfrage;
   const html = seite.fehler || browserGeblockt ? haupt.text : seite.html;
   befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || [], ctx));
+  if (!browserGeblockt && optionen.wordpress !== false) {
+    try {
+      const adressen = (seite.anfragen || [])
+        .filter((a) => ['script', 'stylesheet'].includes(a.typ)).map((a) => a.url);
+      adressen.push(...(seite.skripte || []));
+      befunde.push(...await pruefeWordPress(html, adressen, { verzeichnis: optionen.wpVerzeichnis }));
+    } catch { /* WordPress-Befunde sind optional. */ }
+  }
   befunde.push(...werteBrowserAus(endUrl, seite));
   // Link-Vorschau aus dem ausgelieferten HTML (Vorschau-Dienste führen kein JavaScript aus)
   befunde.push(...await pruefeVorschau(endUrl, haupt.text, seite.fehler || browserGeblockt ? '' : seite.html, ctx));
@@ -146,10 +156,11 @@ const GEWICHT = { hoch: 25, mittel: 10, niedrig: 4, info: 0 };
 export function punkte(befunde) {
   // Ohne ausreichende Grundlage kein Punktwert: Wäre die Hälfte oder mehr nicht prüfbar
   // (z. B. Bot-Abfrage vor der Seite), ergäbe der Abzug ein falsch gutes Ergebnis.
-  const nichtPruefbar = befunde.filter((b) => b.status === 'nicht_pruefbar').length;
-  if (!befunde.length || nichtPruefbar * 2 >= befunde.length) return null;
+  const wertbar = befunde.filter((b) => !(b.id?.startsWith('wp-') && b.status === 'hinweis' && b.schwere === 'info'));
+  const nichtPruefbar = wertbar.filter((b) => b.status === 'nicht_pruefbar').length;
+  if (!wertbar.length || nichtPruefbar * 2 >= wertbar.length) return null;
   let abzug = 0;
-  for (const b of befunde) {
+  for (const b of wertbar) {
     if (b.status === 'problem') abzug += GEWICHT[b.schwere] ?? 0;
     else if (b.status === 'hinweis' && b.schwere !== 'info') abzug += 2;
   }
