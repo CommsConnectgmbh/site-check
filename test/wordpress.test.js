@@ -4,6 +4,7 @@ import { erkenneWordPress, erzeugeWpVerzeichnis, pruefeWordPress, vergleicheVers
 import { pruefe, punkte } from '../src/pruefen.js';
 import { testOptionen } from './hilfen.js';
 
+const host = 'beispiel.test';
 const generator = '<meta content="WordPress 6.7.2" name="Generator">';
 const plugin = (slug, version = '1.2') => `/wp-content/plugins/${slug}/datei.js?ver=${version}`;
 const verzeichnis = { kernAktuell: async () => '6.7.2', pluginAktuell: async () => '1.2' };
@@ -14,10 +15,10 @@ test('WordPress: jedes Signal genügt für sich', async () => {
     ['<script src="/wp-content/datei.js"></script>', []],
     ['<script src="/wp-includes/datei.js"></script>', []],
     ['<link href="https://beispiel.test/wp-json/" rel="alternate https://api.w.org/">', []],
-    ['', ['https://cdn.test/wp-content/datei.css']],
-    ['', ['https://cdn.test/wp-includes/datei.js']],
+    ['', ['https://www.beispiel.test/wp-content/datei.css']],
+    ['', ['https://beispiel.test/wp-includes/datei.js']],
   ]) {
-    assert.equal(erkenneWordPress(html, adressen).istWordPress, true);
+    assert.equal(erkenneWordPress(html, adressen, { host }).istWordPress, true);
   }
   assert.equal(erkenneWordPress(generator, []).kernVersion, '6.7.2');
   const html = '<title>Ohne WordPress</title><!-- <meta name="generator" content="WordPress 1.0"> -->';
@@ -37,7 +38,7 @@ test('WordPress: Plugins und Themes aus sichtbaren Adressen, mit Slug- und Versi
     plugin('a%2fb'), '/wp-content/themes/mein-theme/anderes.css',
     'https://cdn.test/fremd.js?pfad=/wp-content/plugins/query/datei.js&ver=1.2',
   ];
-  assert.deepEqual(erkenneWordPress(html, adressen), {
+  assert.deepEqual(erkenneWordPress(html, adressen, { host }), {
     istWordPress: true, kernVersion: '6.7.2',
     plugins: [
       { slug: 'mein-plugin', version: '1.2' }, { slug: 'anderes_plugin', version: '' },
@@ -49,6 +50,79 @@ test('WordPress: Plugins und Themes aus sichtbaren Adressen, mit Slug- und Versi
   assert.equal(erkenneWordPress('', Array.from({ length: 41 }, (_, i) => plugin(`plugin-${i}`))).plugins.length, 40);
 });
 
+test('WordPress: Pfade und Tags in Dokumentation und Inline-Skripten zählen nicht', async () => {
+  const html = '<p>/wp-content/plugins/foo/</p><code>/wp-content/plugins/foo/</code>'
+    + '<pre><link rel="stylesheet" href="/wp-content/plugins/foo/x.css"></pre>'
+    + '<a href="/wp-content/plugins/foo/x.js">Beispiel</a>'
+    + `<script>const text = '<script src="/wp-content/plugins/foo/x.js">';</script>`
+    + '<!-- <script src="/wp-content/plugins/foo/x.js"></script> -->';
+  assert.deepEqual(await pruefeWordPress(html, [], { host }), []);
+});
+
+test('WordPress: fremde Ressourcen zählen auch bei vorhandenem Generator nicht mit', async () => {
+  const html = '<script src="https://fremd.example/wp-content/plugins/bar/x.js?ver=1.0"></script>';
+  const adressen = ['//fremd.example/wp-content/themes/fremd/style.css'];
+  assert.deepEqual(await pruefeWordPress(html, adressen, { host }), []);
+  assert.deepEqual(erkenneWordPress(generator + html, adressen, { host }), {
+    istWordPress: true, kernVersion: '6.7.2', plugins: [], themes: [],
+  });
+});
+
+test('WordPress: relative Adressen und beide www-Varianten zählen zum geprüften Host', () => {
+  const html = '<script src="wp-content/plugins/relativ/x.js"></script>'
+    + '<link href="//beispiel.test/wp-content/themes/eigen/style.css" rel="stylesheet">';
+  const adressen = ['http://www.beispiel.test/wp-content/plugins/absolut/x.js?ver=1.2'];
+  for (const gepruefterHost of [host, `www.${host}`]) {
+    const ergebnis = erkenneWordPress(html, adressen, { host: gepruefterHost });
+    assert.equal(ergebnis.istWordPress, true);
+    assert.deepEqual(ergebnis.plugins, [{ slug: 'absolut', version: '1.2' }, { slug: 'relativ', version: '' }]);
+    assert.deepEqual(ergebnis.themes, [{ slug: 'eigen', version: '' }]);
+  }
+});
+
+test('WordPress: ein Tag mit 200000 Leerzeichen wird in unter 500 ms übersprungen', () => {
+  const tag = `<script ${' '.repeat(200_000)}src="/wp-content/plugins/gross/x.js"></script>`;
+  const start = performance.now();
+  const ergebnis = erkenneWordPress(tag + '<meta name="generator" content="WordPress">', [], { host });
+  assert.ok(performance.now() - start < 500);
+  assert.equal(ergebnis.istWordPress, true);
+  assert.deepEqual(ergebnis.plugins, []);
+});
+
+test('WordPress: häufigste eigene Kernversion aus Dateien gilt nur für Plugin-Versionen', async () => {
+  const adressen = [
+    plugin('gleich', '6.7.2'), plugin('anders', '6.8'),
+    '/wp-includes/a.js?ver=6.8', '/wp-includes/b.js?ver=6.7.2', '/wp-includes/c.css?ver=6.7.2',
+    'https://fremd.example/wp-includes/d.js?ver=6.8',
+    'https://fremd.example/wp-includes/e.js?ver=6.8',
+  ];
+  const ergebnis = erkenneWordPress('', adressen, { host });
+  assert.equal(ergebnis.kernVersion, '');
+  assert.deepEqual(ergebnis.plugins, [{ slug: 'gleich', version: '' }, { slug: 'anders', version: '6.8' }]);
+  const aufrufe = [];
+  const befunde = await pruefeWordPress('', adressen, {
+    host, bekanntePlugins: new Set(['gleich', 'anders']),
+    verzeichnis: { kernAktuell: async () => { aufrufe.push('kern'); }, pluginAktuell: async (slug) => {
+      aufrufe.push(slug);
+      return '6.8';
+    } },
+  });
+  assert.deepEqual(aufrufe, ['anders']);
+  assert.deepEqual(befunde.map((b) => b.id), ['wp-erkannt', 'wp-plugins']);
+});
+
+test('WordPress: nur bekannte öffentliche Plugins lösen Verzeichnisanfragen aus', async () => {
+  const aufrufe = [];
+  const adressen = [plugin('kunde-mueller-intern'), plugin('oeffentlich'), plugin('privat-ohne-version', 'hash')];
+  const befunde = await pruefeWordPress('', adressen, {
+    host, bekanntePlugins: new Set(['oeffentlich']),
+    verzeichnis: { pluginAktuell: async (slug) => { aufrufe.push(slug); return '2.0'; } },
+  });
+  assert.deepEqual(aufrufe, ['oeffentlich']);
+  assert.match(befunde[1].detail, /2 Plugins wurden nicht abgeglichen, da sie nicht im öffentlichen Verzeichnis geführt werden/);
+  assert.doesNotMatch(befunde[1].detail, /blieb der Abgleich/);
+});
+
 test('WordPress: Versionsbestandteile werden numerisch verglichen', () => {
   assert.equal(vergleicheVersionen('6.10', '6.9.9'), 1);
   assert.equal(vergleicheVersionen('6.9.9', '6.10'), -1);
@@ -57,13 +131,14 @@ test('WordPress: Versionsbestandteile werden numerisch verglichen', () => {
 });
 
 test('WordPress: Kernstand, sichtbare Version und erkannte Erweiterungen melden', async () => {
-  const aktuell = await pruefeWordPress(generator, [plugin('sichtbar'), plugin('ohne-version', 'hash')], { verzeichnis });
+  const aktuell = await pruefeWordPress(generator, [plugin('sichtbar'), plugin('ohne-version', 'hash')], { verzeichnis, bekanntePlugins: new Set(['sichtbar', 'ohne-version']) });
   assert.deepEqual(aktuell.map(({ id, status, schwere, bereich }) => [id, status, schwere, bereich]), [
     ['wp-erkannt', 'hinweis', 'info', 'sicherheit'],
     ['wp-version-sichtbar', 'hinweis', 'niedrig', 'sicherheit'],
     ['wp-kern-aktuell', 'ok', 'info', 'sicherheit'],
     ['wp-plugins', 'hinweis', 'info', 'sicherheit'],
   ]);
+  assert.doesNotMatch(aktuell[3].detail, /nicht abgeglichen/);
   assert.equal(aktuell[0].titel, 'WordPress erkannt');
   assert.match(aktuell[0].detail, /2 Plugins und 0 Themes.*ausgelieferten Seitencode.*Weitere können installiert sein/);
   assert.match(aktuell[1].tipp, /Versionsangabe.*entfernen/);
@@ -82,7 +157,7 @@ test('WordPress: Kernstand, sichtbare Version und erkannte Erweiterungen melden'
 
 test('WordPress: Plugin-Befunde sind vorsichtig, begrenzt und zählen fehlende Verzeichniseinträge', async () => {
   const adressen = [...Array.from({ length: 11 }, (_, i) => plugin(`alt-${i}`, '1.0')), plugin('kauf-plugin')];
-  const befunde = await pruefeWordPress('', adressen, { verzeichnis: {
+  const befunde = await pruefeWordPress('', adressen, { bekanntePlugins: new Set(adressen.map((a) => a.split('/')[3])), verzeichnis: {
     pluginAktuell: async (slug) => slug === 'kauf-plugin' ? '' : '2.0',
   } });
   assert.deepEqual(befunde.map((b) => b.id), ['wp-erkannt', 'wp-plugins-veraltet']);
@@ -95,15 +170,12 @@ test('WordPress: Plugin-Befunde sind vorsichtig, begrenzt und zählen fehlende V
   assert.match(befund.detail, /Dateiadressen.*abweichen/);
   assert.match(befund.detail, /Für 1 der Plugins lieferte das Verzeichnis keine Version/);
   assert.match(befund.tipp, /aktualisieren.*ersetzen oder entfernen.*automatische Updates.*regelmäßige Wartung/);
-
-  const nurKauf = await pruefeWordPress('', [plugin('kauf-plugin')], { verzeichnis: { pluginAktuell: async () => '' } });
-  assert.equal(nurKauf[1].id, 'wp-plugins');
-  assert.match(nurKauf[1].detail, /Für 1 der Plugins lieferte das Verzeichnis keine Version/);
 });
 
 test('WordPress: bei unerreichbarem Verzeichnis bleiben nur Beobachtungen', async () => {
   const offline = async () => { throw new Error('Verzeichnis nicht erreichbar'); };
   const befunde = await pruefeWordPress(generator, [plugin('eins')], {
+    bekanntePlugins: new Set(['eins']),
     verzeichnis: { kernAktuell: offline, pluginAktuell: offline },
   });
   assert.deepEqual(befunde.map((b) => b.id), ['wp-erkannt', 'wp-version-sichtbar', 'wp-plugins']);
@@ -114,7 +186,7 @@ test('WordPress: maximal 15 Plugin-Abfragen, vier gleichzeitig und 20 Namen im B
   let maximal = 0;
   const aufrufe = [];
   const adressen = Array.from({ length: 25 }, (_, i) => plugin(`plugin-${i}`));
-  const befunde = await pruefeWordPress('', adressen, { verzeichnis: { async pluginAktuell(slug) {
+  const befunde = await pruefeWordPress('', adressen, { bekanntePlugins: new Set(adressen.map((a) => a.split('/')[3])), verzeichnis: { async pluginAktuell(slug) {
     aufrufe.push(slug);
     maximal = Math.max(maximal, ++aktiv);
     await new Promise((resolve) => setImmediate(resolve));
@@ -133,6 +205,7 @@ test('WordPress: Gesamtfrist gibt Teilbefunde zurück und startet keine weiteren
   let spaetFertig;
   const spaet = new Promise((resolve) => { spaetFertig = resolve; });
   const ergebnis = pruefeWordPress(generator, Array.from({ length: 8 }, (_, i) => plugin(`plugin-${i}`)), {
+    bekanntePlugins: new Set(Array.from({ length: 8 }, (_, i) => `plugin-${i}`)),
     verzeichnis: { ...verzeichnis, pluginAktuell: (slug) => { aufrufe.push(slug); return spaet; } },
   });
   await Promise.resolve();
@@ -162,7 +235,7 @@ test('WordPress.org: feste Endpunkte, nur der Slug, keine Cookies oder Referer',
       ? Response.json({ offers: [{ current: '6.8' }] })
       : Response.json({ version: '1.8' });
   } });
-  const befunde = await pruefeWordPress(generator, [`https://${geheim}${plugin('mein-plugin')}`], { verzeichnis: wp });
+  const befunde = await pruefeWordPress(generator, [`https://${geheim}${plugin('mein-plugin')}`], { host: geheim, verzeichnis: wp, bekanntePlugins: new Set(['mein-plugin']) });
   assert.ok(befunde.some((b) => b.id === 'wp-plugins-veraltet'));
   assert.equal(await wp.pluginAktuell(`https://${geheim}/`), '');
   assert.deepEqual(aufrufe.map(({ url }) => url.origin), ['https://api.wordpress.org', 'https://api.wordpress.org']);
@@ -172,6 +245,8 @@ test('WordPress.org: feste Endpunkte, nur der Slug, keine Cookies oder Referer',
   assert.equal(erweiterung.url.pathname, '/plugins/info/1.2/');
   assert.deepEqual(Object.fromEntries(erweiterung.url.searchParams), {
     action: 'plugin_information', 'request[slug]': 'mein-plugin', 'request[fields][versions]': '0',
+    ...Object.fromEntries(['sections', 'description', 'short_description', 'reviews', 'banners', 'icons',
+      'screenshots', 'tags', 'contributors', 'ratings', 'compatibility'].map((feld) => [`request[fields][${feld}]`, '0'])),
   });
   for (const { url, optionen } of aufrufe) {
     assert.ok(!url.href.includes(geheim));
@@ -228,8 +303,11 @@ test('WordPress in pruefe(): HTML bei fehlendem Browser, keine zusätzlichen Zie
       anfragen.push(`${methode} ${url.href}`);
       const startseite = url.pathname === '/';
       const status = startseite && url.protocol === 'https:' ? 200 : 404;
-      return { ok: true, url: url.href, status, headers: new Headers({ 'content-type': 'text/html' }),
-        text: status === 200 ? generator + `<script src="${plugin('aus-html')}"></script>` : '', kette: [] };
+      return { ok: true, url: status === 200 ? 'https://ziel.test/' : url.href, status,
+        headers: new Headers({ 'content-type': 'text/html' }),
+        text: status === 200 ? generator
+          + `<script src="https://www.ziel.test${plugin('aus-html')}"></script>`
+          + `<script src="https://wordpress.test${plugin('ursprung')}"></script>` : '', kette: [] };
     },
   }, { chromePfad: '/nicht-vorhandener-pruefbrowser', wpVerzeichnis: verzeichnis });
   const mit = await pruefe('https://wordpress.test/', optionen);
@@ -238,6 +316,7 @@ test('WordPress in pruefe(): HTML bei fehlendem Browser, keine zusätzlichen Zie
   assert.ok(mitAnfragen.length > 0);
   assert.deepEqual(mitAnfragen, anfragen.sort());
   assert.ok(mit.befunde.some((b) => b.id === 'wp-plugins' && b.detail.includes('aus-html')));
+  assert.ok(mit.befunde.every((b) => !b.detail.includes('ursprung')));
   assert.ok(ohne.befunde.every((b) => !b.id.startsWith('wp-')));
 });
 

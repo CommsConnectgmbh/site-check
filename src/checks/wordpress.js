@@ -1,12 +1,17 @@
 // WordPress nur am ausgelieferten HTML und an bereits sichtbaren Dateiadressen erkennen.
 import { befund, hinweis, ok, problem } from '../befund.js';
 import { entitiesAufloesen } from '../text.js';
+import pluginSlugs from '../daten/wp-plugins.json' with { type: 'json' };
 
 const BEREICH = 'sicherheit';
 const SLUG = /^[a-z0-9_-]{1,80}$/;
 const VERSION = /^\d+(?:\.\d+){0,3}$/;
 const WP_PFAD = /\/wp-(?:content|includes)\//;
+const OEFFENTLICHE_PLUGINS = new Set(pluginSlugs);
+const MAX_TAG_ZEICHEN = 4000;
 const VERZEICHNIS = 'https://api.wordpress.org/';
+const PLUGIN_FELDER = ['versions', 'sections', 'description', 'short_description', 'reviews',
+  'banners', 'icons', 'screenshots', 'tags', 'contributors', 'ratings', 'compatibility'];
 const MAX_ANTWORT_BYTES = 200_000;
 const MAX_PLUGIN_ABFRAGEN = 15;
 const MAX_GLEICHZEITIG = 4;
@@ -18,20 +23,39 @@ function versionOderLeer(wert) {
 
 function attribute(tag) {
   const werte = Object.create(null);
-  for (const [, name, doppelt, einfach, frei] of tag.matchAll(/\s+([^\s=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
-    werte[name.toLowerCase()] ??= entitiesAufloesen(doppelt ?? einfach ?? frei).trim();
+  for (const [, name, doppelt, einfach, frei] of tag.matchAll(/([^\s=<>/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g)) {
+    werte[name.toLowerCase()] ??= entitiesAufloesen(doppelt ?? einfach ?? frei ?? '').trim();
   }
   return werte;
 }
 
-export function erkenneWordPress(html, adressen = []) {
-  const quelltext = String(html ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
-  let istWordPress = WP_PFAD.test(quelltext);
+export function erkenneWordPress(html, adressen = [], { host = 'seite.invalid' } = {}) {
+  const quelltext = String(html ?? '');
+  const basis = new URL(`https://${host}/`);
+  const eigenerHost = basis.hostname.replace(/^www\./, '');
+  let istWordPress = false;
   let kernVersion = '';
   const dateien = [...adressen];
-  for (const [, art, tag] of quelltext.matchAll(/<(meta|link|script)(?=\s|\/?>)((?:"[^"]*"|'[^']*'|[^"'<>])*?)>/gi)) {
-    const a = attribute(tag);
-    const element = art.toLowerCase();
+  // Ganze Tags lesen, damit Beispiele in Attributen nicht als eigene Tags zählen.
+  const tags = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][^\s/>]*)(?=[\s/>])((?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^"'>])*)(?:>|$)/gi;
+  const beispiele = [];
+  let treffer;
+  while ((treffer = tags.exec(quelltext))) {
+    const [tag, schliesst, name, rohAttribute] = treffer;
+    if (!name || !tag.endsWith('>')) continue;
+    const element = name.toLowerCase();
+    if (['code', 'pre', 'template'].includes(element)) {
+      if (!schliesst) beispiele.push(element);
+      else if (beispiele.at(-1) === element) beispiele.pop();
+      continue;
+    }
+    if (!schliesst && ['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'].includes(element)) {
+      const ende = new RegExp(`</${element}(?=[\\s/>])[^>]*>`, 'gi');
+      ende.lastIndex = tags.lastIndex;
+      tags.lastIndex = ende.exec(quelltext) ? ende.lastIndex : quelltext.length;
+    }
+    if (schliesst || beispiele.length || tag.length > MAX_TAG_ZEICHEN || !['meta', 'link', 'script'].includes(element)) continue;
+    const a = attribute(rohAttribute);
     if (element === 'meta' && a.name?.toLowerCase() === 'generator') {
       const generator = a.content?.match(/^WordPress(?:\s+(\S+))?(?:\s|$)/i);
       if (generator) {
@@ -47,22 +71,41 @@ export function erkenneWordPress(html, adressen = []) {
     if (element === 'script' && a.src) dateien.push(a.src);
   }
 
-  const plugins = new Map();
-  const themes = new Map();
+  const eigeneDateien = new Map();
+  const kernVersionen = new Map();
   for (const adresse of dateien) {
     let url;
-    try { url = new URL(adresse, 'https://seite.invalid/'); } catch { continue; }
+    try { url = new URL(adresse, basis); } catch { continue; }
     if (!['http:', 'https:'].includes(url.protocol)) continue;
-    if (WP_PFAD.test(url.pathname)) istWordPress = true;
-    const erweiterung = url.pathname.match(/\/wp-content\/(plugins|themes)\/([^/]+)\/.+/);
+    if (url.hostname.replace(/^www\./, '') !== eigenerHost || !WP_PFAD.test(url.pathname)) continue;
+    istWordPress = true;
+    url.hash = '';
+    if (eigeneDateien.has(url.href)) continue;
+    const version = versionOderLeer(url.searchParams.get('ver'));
+    eigeneDateien.set(url.href, { pfad: url.pathname, version });
+    if (version && url.pathname.includes('/wp-includes/')) {
+      kernVersionen.set(version, (kernVersionen.get(version) || 0) + 1);
+    }
+  }
+  let dateiKernVersion = '';
+  let haeufigkeit = 0;
+  for (const [version, anzahl] of kernVersionen) {
+    if (anzahl <= haeufigkeit) continue;
+    dateiKernVersion = version;
+    haeufigkeit = anzahl;
+  }
+
+  const plugins = new Map();
+  const themes = new Map();
+  for (const { pfad, version } of eigeneDateien.values()) {
+    const erweiterung = pfad.match(/\/wp-content\/(plugins|themes)\/([^/]+)\/.+/);
     if (!erweiterung) continue;
     const [, art, slug] = erweiterung;
     if (!SLUG.test(slug)) continue;
     const istPlugin = art === 'plugins';
     const liste = istPlugin ? plugins : themes;
     if (istPlugin && liste.size >= 40 && !liste.has(slug)) continue;
-    const version = versionOderLeer(url.searchParams.get('ver'));
-    const sichtbar = istPlugin && version === kernVersion ? '' : version;
+    const sichtbar = istPlugin && version === (kernVersion || dateiKernVersion) ? '' : version;
     if (!liste.get(slug)) liste.set(slug, sichtbar);
   }
 
@@ -124,7 +167,8 @@ export function erzeugeWpVerzeichnis({ fetchImpl = fetch, zeitMs = 4000, signal:
     async pluginAktuell(slug) {
       if (typeof slug !== 'string' || !SLUG.test(slug)) return '';
       const url = new URL('plugins/info/1.2/', VERZEICHNIS);
-      url.search = new URLSearchParams({ action: 'plugin_information', 'request[slug]': slug, 'request[fields][versions]': '0' });
+      url.search = new URLSearchParams({ action: 'plugin_information', 'request[slug]': slug });
+      for (const feld of PLUGIN_FELDER) url.searchParams.set(`request[fields][${feld}]`, '0');
       const daten = await liesJson(url);
       return versionOderLeer(daten?.version);
     },
@@ -161,8 +205,8 @@ async function holeVersionen(kernVersion, plugins, verzeichnis) {
   return { kernAktuell, pluginVersionen };
 }
 
-export async function pruefeWordPress(html, adressen, { verzeichnis } = {}) {
-  const { istWordPress, kernVersion, plugins, themes } = erkenneWordPress(html, adressen);
+export async function pruefeWordPress(html, adressen, { host, verzeichnis, bekanntePlugins = OEFFENTLICHE_PLUGINS } = {}) {
+  const { istWordPress, kernVersion, plugins, themes } = erkenneWordPress(html, adressen, { host });
   if (!istWordPress) return [];
   const pluginAnzahl = plugins.length === 1 ? '1 Plugin' : `${plugins.length} Plugins`;
   const themeAnzahl = themes.length === 1 ? '1 Theme' : `${themes.length} Themes`;
@@ -171,7 +215,8 @@ export async function pruefeWordPress(html, adressen, { verzeichnis } = {}) {
   if (kernVersion) befunde.push(hinweis('wp-version-sichtbar', BEREICH, 'WordPress-Version sichtbar',
     `Das Generator-Meta-Tag nennt WordPress ${kernVersion}.`, 'Versionsangabe aus dem Generator-Meta-Tag entfernen.'));
 
-  const { kernAktuell, pluginVersionen } = await holeVersionen(kernVersion, plugins, verzeichnis);
+  const oeffentlichePlugins = plugins.filter(({ slug }) => bekanntePlugins.has(slug));
+  const { kernAktuell, pluginVersionen } = await holeVersionen(kernVersion, oeffentlichePlugins, verzeichnis);
   if (kernAktuell) {
     const vergleich = vergleicheVersionen(kernVersion, kernAktuell);
     if (vergleich < 0) befunde.push(problem('wp-kern-veraltet', BEREICH, 'mittel', 'WordPress-Kern veraltet',
@@ -185,11 +230,14 @@ export async function pruefeWordPress(html, adressen, { verzeichnis } = {}) {
   });
   const ohneVersion = plugins.filter((p) => !p.version).length;
   const ohneTreffer = [...pluginVersionen.values()].filter((version) => !version).length;
-  const ungeprueft = plugins.length - ohneVersion - pluginVersionen.size;
+  const ungeprueft = oeffentlichePlugins.filter(({ version }) => version).length - pluginVersionen.size;
+  const nichtAbgeglichen = plugins.length - oeffentlichePlugins.length;
   // Nur Sätze mit Aussage: Nullzählungen bleiben weg.
   const abgleich = [
-    ohneTreffer ? `Für ${ohneTreffer} der Plugins lieferte das Verzeichnis keine Version, etwa bei dort unbekannten Plugins.` : '',
+    ohneTreffer ? `Für ${ohneTreffer} der Plugins lieferte das Verzeichnis keine Version.` : '',
     ungeprueft ? `Bei ${ungeprueft} der Plugins blieb der Abgleich trotz sichtbarer Version offen.` : '',
+    nichtAbgeglichen === 1 ? '1 Plugin wurde nicht abgeglichen, da es nicht im öffentlichen Verzeichnis geführt wird.'
+      : nichtAbgeglichen > 1 ? `${nichtAbgeglichen} Plugins wurden nicht abgeglichen, da sie nicht im öffentlichen Verzeichnis geführt werden.` : '',
   ].filter(Boolean).join(' ');
   if (veraltet.length) {
     const liste = veraltet.slice(0, 10).map(({ slug, version }) => `${slug} (sichtbar ${version}, aktuell ${pluginVersionen.get(slug)})`);

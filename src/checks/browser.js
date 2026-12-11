@@ -87,6 +87,7 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
   const ende = new AbortController();
   const anfragen = [];
   const skripte = new Set();
+  const geladeneDateien = new Set();
   const mixed = [];
   let zaehler = 0;
   let abfrage = null; // Bot-Abfrage auf der Hauptnavigation (Anbieter) oder null
@@ -121,7 +122,10 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       });
       const cookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
       if (cookies.length) headers['set-cookie'] = cookies.join('\n');
-      return route.fulfill({ status: r.status, headers, body: r.text });
+      await route.fulfill({ status: r.status, headers, body: r.text });
+      if (r.status >= 200 && r.status < 300 && ['script', 'stylesheet'].includes(req.resourceType())) {
+        geladeneDateien.add(r.url);
+      }
     })().catch(() => {}));
     await ctx.routeWebSocket(/.*/, (ws) => ws.close());
     ctx.on('request', (r) => {
@@ -153,7 +157,8 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     const cookies = await mitFrist(ctx.cookies(), 5000, 'Cookies nicht lesbar');
     const status = antwort?.status?.() ?? null;
     const geblockt = abfrage || (istAbfrageText(daten.titel, daten.text) ? 'Browser-Abfrage' : null);
-    return { anfragen, skripte: [...skripte], cookies, mixed, status, endUrl: page.url(), abfrage: geblockt, ...daten };
+    return { anfragen, skripte: [...skripte], geladeneDateien: [...geladeneDateien],
+      cookies, mixed, status, endUrl: page.url(), abfrage: geblockt, ...daten };
   })();
   try {
     return await mitFrist(arbeit, Math.max(1000, gesamtMs - (Date.now() - beginn)), 'Zeitüberschreitung beim Laden der Seite');

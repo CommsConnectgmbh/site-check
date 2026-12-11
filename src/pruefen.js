@@ -115,10 +115,9 @@ export async function pruefe(eingabe, optionen = {}) {
   befunde.push(...await pruefeGeheimnisse(endUrl, html, seite.skripte || [], ctx));
   if (!browserGeblockt && optionen.wordpress !== false) {
     try {
-      const adressen = (seite.anfragen || [])
-        .filter((a) => ['script', 'stylesheet'].includes(a.typ)).map((a) => a.url);
-      adressen.push(...(seite.skripte || []));
-      befunde.push(...await pruefeWordPress(html, adressen, { verzeichnis: optionen.wpVerzeichnis }));
+      befunde.push(...await pruefeWordPress(html, seite.geladeneDateien, {
+        host: endUrl.hostname, verzeichnis: optionen.wpVerzeichnis,
+      }));
     } catch { /* WordPress-Befunde sind optional. */ }
   }
   befunde.push(...werteBrowserAus(endUrl, seite));

@@ -12,7 +12,7 @@ It looks at a site the way any visitor's browser does, and reports what it finds
 
 The results are hints, not legal advice.
 
-The security check also detects WordPress, visible core versions, and plugins and themes referenced by the page. It uses the HTML and script or stylesheet URLs already available to the checker, with no extra requests to the site. Core versions are compared with the public WordPress.org directory. The plugin lookup sends only the plugin slug to `api.wordpress.org`, without the checked site's domain, URLs, or referrer. An outdated version is a maintenance signal and does not establish a vulnerability. Set `wordpress: false` in the options passed to `pruefe()` to disable this check.
+The security check detects WordPress through structured signals: a generator meta tag, a WordPress REST API link, or a script or stylesheet under `/wp-content/` or `/wp-includes/` on the checked host. Only scripts and stylesheets from that host count toward the plugin and theme inventory. The check uses the HTML and resources already available, with no extra requests to the site. Core versions from the generator meta tag are compared with WordPress.org. For plugin lookups, only slugs included in the bundled list of public plugins are sent to `api.wordpress.org`. Themes are detected without a directory lookup. Directory requests omit the checked site’s domain, URLs and referrer and do not use the checker User-Agent sent to the site. An outdated version is a maintenance signal and does not establish a vulnerability. Set `wordpress: false` in the options passed to `pruefe()` to disable this check.
 
 ## Passive only, by design
 
