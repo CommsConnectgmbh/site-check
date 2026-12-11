@@ -12,13 +12,15 @@ Er sieht sich eine Seite so an wie der Browser jedes Besuchers und meldet, was e
 
 Die Ergebnisse sind Hinweise, keine Rechtsberatung.
 
+Der Sicherheitscheck erkennt außerdem WordPress, sichtbare Kernversionen und im Seitencode sichtbare Plugins und Themes. Er wertet das vorhandene HTML und die Adressen von Skripten und Stylesheets aus. Dafür sind keine zusätzlichen Anfragen an die geprüfte Website nötig. Den Kernstand gleicht der Check mit dem öffentlichen WordPress.org-Verzeichnis ab. Für den Plugin-Abgleich gehen nur die Plugin-Kürzel (Slugs) an `api.wordpress.org`. Domain, Adressen und Referer der geprüften Website werden dabei nicht übertragen. Eine veraltete Version ist ein Wartungshinweis und belegt keine Schwachstelle. Die Option `wordpress: false` schaltet den Schritt in `pruefe()` ab.
+
 ## Bewusst nur passiv
 
 site-check greift nichts an. Er probiert keine IDs, rät keine Login-Codes, öffnet keine Admin-Bereiche und liest keine Datenbanken. Solche Tests sind nur an eigenen oder freigegebenen Systemen zulässig und gehören deshalb nicht in dieses Werkzeug.
 
-Er schützt sich außerdem davor, gegen interne Netze missbraucht zu werden: nur öffentliche Domains auf Port 80/443, keine IP-Adressen, jede DNS-Antwort wird gegen private und reservierte Bereiche geprüft, und jede Verbindung (auch alle Anfragen des Prüf-Browsers) wird auf die geprüfte Adresse festgelegt. DNS-Rebinding funktioniert damit nicht.
+Er schützt sich außerdem davor, gegen interne Netze missbraucht zu werden: nur öffentliche Domains auf Port 80/443, keine IP-Adressen, jede DNS-Antwort wird gegen private und reservierte Bereiche geprüft, und jede Verbindung zur Untersuchung der Website (auch die Anfragen des Prüf-Browsers) wird auf die geprüfte Adresse festgelegt. DNS-Rebinding funktioniert damit nicht.
 
-Seiten hinter einer Bot-Abfrage (Vercel, Cloudflare …) werden als **nicht prüfbar** gemeldet statt mit falschen Befunden. Das gilt für jede Prüfung, die eine Antwort auswertet: Bekommt die Startseite, eine Dateiprobe, ein Skript, der Prüf-Browser oder das Vorschaubild eine Abfrageseite, meldet diese Prüfung `nicht_pruefbar`, statt Header oder Inhalt der Abfrageseite zu bewerten. Damit site-check solche Abfragen nicht selbst auslöst, schickt er höchstens zwei Anfragen gleichzeitig an denselben Host, mit kurzer Pause dazwischen.
+Seiten hinter einer Bot-Abfrage (Vercel, Cloudflare …) werden als **nicht prüfbar** gemeldet statt mit falschen Befunden. Das gilt für jede Prüfung, die eine Antwort auswertet: Bekommt die Startseite, eine Dateiprobe, ein Skript, der Prüf-Browser oder das Vorschaubild eine Abfrageseite, meldet diese Prüfung `nicht_pruefbar`, statt Header oder Inhalt der Abfrageseite zu bewerten. Damit site-check solche Abfragen nicht selbst auslöst, schickt er höchstens zwei Anfragen gleichzeitig zur Untersuchung der Website an denselben Host, mit kurzer Pause dazwischen.
 
 `punkte(befunde)` liefert einen Punktwert von 0 bis 100, oder `null`, wenn die Hälfte oder mehr der Befunde `nicht_pruefbar` sind (zum Beispiel hinter einer Bot-Abfrage): Ein Wert nur aus den wenigen gelungenen Prüfungen sähe besser aus, als er ist.
 
@@ -53,6 +55,6 @@ MIT © Comms Connect GmbH
 
 ### Kennung des Prüfers
 
-`pruefe(domain, { userAgent })` setzt den User-Agent für jede Anfrage, auch für die des Prüf-Browsers. Gehostete Dienste sollten darin auf eine Seite verweisen, die den Check erklärt und Betreibern einen Widerspruch ermöglicht. Datei-Proben fragen nur den Anfang an (Range), werten höchstens 512 Bytes aus, behalten nicht mehr und brechen die Verbindung danach ab; Inhalte werden nie gespeichert. Alle Anfragen sind rein lesend: nur GET und HEAD, nie ein Anfrage-Körper, und der Prüf-Browser blockiert jede andere Methode lokal. Die separate TLS-Zertifikatsprüfung nutzt denselben Host-Filter, dieselbe Adressprüfung und dasselbe Pinning.
+`pruefe(domain, { userAgent })` setzt den User-Agent für die Anfragen zur Untersuchung der Website, auch für die des Prüf-Browsers. Gehostete Dienste sollten darin auf eine Seite verweisen, die den Check erklärt und Betreibern einen Widerspruch ermöglicht. Datei-Proben fragen nur den Anfang an (Range), werten höchstens 512 Bytes aus, behalten nicht mehr und brechen die Verbindung danach ab; Inhalte werden nie gespeichert. Alle Anfragen sind rein lesend: nur GET und HEAD, nie ein Anfrage-Körper, und der Prüf-Browser blockiert jede andere Methode lokal. Die separate TLS-Zertifikatsprüfung nutzt denselben Host-Filter, dieselbe Adressprüfung und dasselbe Pinning.
 
-`pruefe(domain, { hostErlaubt })` nimmt einen optionalen Host-Filter an (zum Beispiel eine Sperrliste nach Widerspruch). Er gilt für das Ziel, für jede Anfrage (auch die des Prüf-Browsers) und für jede Station einer Weiterleitungskette, jeweils vor der DNS-Auflösung.
+`pruefe(domain, { hostErlaubt })` nimmt einen optionalen Host-Filter an (zum Beispiel eine Sperrliste nach Widerspruch). Er gilt für das Ziel, für jede Anfrage zur Untersuchung der Website (auch die des Prüf-Browsers) und für jede Station einer Weiterleitungskette, jeweils vor der DNS-Auflösung.
