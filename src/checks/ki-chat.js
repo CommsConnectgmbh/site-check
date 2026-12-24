@@ -58,7 +58,7 @@ function tagEnde(quelle, ab) {
 }
 
 /**
- * Adressen aus Skripten und Rahmen im HTML, auch aus zurückgehaltenen (data-src u. Ä.), die erst nach
+ * Adressen aus Skripten und Rahmen im HTML, auch aus zurückgehaltenen (data-src), die erst nach
  * einer Einwilligung laden. Links, Texte, Kommentare, Skripttext und Inhalte, die der Browser nicht
  * ausführt (template, noscript), zählen nicht. Was ein Skript nachlädt, zeigen die beobachteten Anfragen. Läuft einmal in Dokumentreihenfolge durch, ohne
  * zurückzuspringen: Der Aufwand bleibt auch bei präparierten Seiten linear.
@@ -94,7 +94,7 @@ function adressenImHtml(html) {
     if (vorlagen || (element !== 'script' && element !== 'iframe')) continue;
 
     const a = attribute(quelle.slice(tagStart, tagZu));
-    for (const [name, wert] of Object.entries(a)) if (/(^|-)src$/.test(name)) adressen.push(wert);
+    for (const [name, wert] of Object.entries(a)) if (name === 'src' || name === 'data-src') adressen.push(wert);
   }
   return adressen;
 }
@@ -195,6 +195,6 @@ export function pruefeKiChat(seite) {
   return befund({
     id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis', tipp,
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
-    detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
+    detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im Text der Startseite keinen KI-Hinweis gefunden. Die automatische Suche kann vorhandene Hinweise übersehen, zum Beispiel bei anderer Formulierung. Der Check kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
   });
 }

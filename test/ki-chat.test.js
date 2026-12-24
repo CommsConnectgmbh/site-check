@@ -109,6 +109,19 @@ test('KI-Chat: Werbung mit KI und Text ohne Aussage über den Chat ergeben keine
   ]) assert.equal(hatKiAngabe(t), false, t);
 });
 
+test('KI-Chat: Nur src und data-src binden einen Dienst ein, gespeicherte Altadressen nicht', () => {
+  const rahmen = 'https://www.chatbase.co/chatbot-iframe/abc';
+  for (const [element, url, dienst] of [['script', INTERCOM, 'Intercom'], ['iframe', rahmen, 'Chatbase']]) {
+    const html = (attribut) => `<${element} ${attribut}="${url}"></${element}>`;
+    for (const a of ['src', 'data-src', 'SRC', 'type="text/plain" data-src']) {
+      assert.deepEqual(erkenneChatDienste(seite({ html: html(a) })), [dienst], html(a));
+    }
+    for (const a of ['data-old-src', 'data-original-src', 'data-backup-src', 'old-src', 'data-src-old', 'srcdoc', 'title', 'data-url', 'src="/eigenes.js" data-old-src']) {
+      assert.deepEqual(erkenneChatDienste(seite({ html: html(a) })), [], html(a));
+    }
+  }
+});
+
 test('KI-Chat: ungenutzte Vorlagen und noscript zählen nicht, zurückgehaltene Skripte daneben schon', () => {
   const s = skript(INTERCOM);
   for (const html of [
@@ -243,7 +256,7 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
   assert.deepEqual(pruefeKiChat(mit), {
     id: 'ki-chat-hinweis', bereich: 'recht', schwere: 'info', status: 'hinweis',
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
-    detail: 'Der Check hat einen Chat-Dienst erkannt (Intercom, Crisp) und im Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.',
+    detail: 'Der Check hat einen Chat-Dienst erkannt (Intercom, Crisp) und im Text der Startseite keinen KI-Hinweis gefunden. Die automatische Suche kann vorhandene Hinweise übersehen, zum Beispiel bei anderer Formulierung. Der Check kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.',
     tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.',
   });
   const gefunden = pruefeKiChat({ ...mit, text: 'Sie chatten mit einer KI.' });
@@ -305,6 +318,18 @@ test('KI-Chat in pruefe(): Dienst ohne und mit Hinweis am Ende einer langen Seit
 
   const mit = await laufe(`<body>${lader}${FUELLTEXT}<footer>Sie chatten mit einer <b>KI</b>.</footer>`);
   assert.deepEqual(mit.b.map((x) => x.titel), ['Möglicher KI-Hinweis im Text der Startseite gefunden']);
+});
+
+test('KI-Chat in pruefe(): Ein übersehener Hinweis wird nicht als fehlend behauptet', async () => {
+  const lang = `<p>${'Beispieltext ohne Bezug. '.repeat(21_000)}</p>`; // über 500.000 Zeichen
+  for (const [name, text] of [
+    ['hinter der Textgrenze', `${lang}<p>Sie chatten mit einer KI.</p>`],
+    ['andere Formulierung', '<p>Hinter diesem Fenster steckt Software, kein Mensch.</p>'],
+  ]) {
+    const { b } = await laufe(`<body>${skript(INTERCOM)}${text}</body>`);
+    assert.equal(b[0].status, 'hinweis', name);
+    assert.match(b[0].detail, /Die automatische Suche kann vorhandene Hinweise übersehen/, name);
+  }
 });
 
 test('KI-Chat in pruefe(): nicht dargestellter Text zählt nicht, bei durchsichtigem bleibt das Urteil offen', async () => {
