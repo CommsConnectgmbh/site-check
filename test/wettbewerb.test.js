@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hatWarenkorb, hatWiderrufsfunktion, findeUmweltbegriffe, pruefeWiderruf, pruefeUmwelt } from '../src/checks/wettbewerb.js';
 import { ladeSeite } from '../src/checks/browser.js';
+import { normalisiereText } from '../src/text.js';
 import { pruefe, punkte } from '../src/pruefen.js';
 import { starteServer, testOptionen } from './hilfen.js';
 
@@ -67,7 +68,7 @@ test('Umwelt: Ergebnisse mit festem Wortlaut, ohne Text der Seite', () => {
   assert.equal(b.detail, 'Im Text Ihrer Startseite wurden folgende Begriffe gefunden: „umweltfreundlich“, „klimaneutral“. Der Check kann nicht beurteilen, worauf sich die Aussagen beziehen, ob sie verneint werden oder ob Nachweise vorliegen.');
   assert.match(b.tipp, /Anhang zu § 3 Abs\. 3 UWG, Nr\. 4a bis 4c\.$/);
   // Der volle Text zählt, nicht nur der Anfang.
-  assert.equal(pruefeUmwelt(seite({ text: 'Hallo', textOhneAuswahl: 'Hallo klimaneutral' })).status, 'hinweis');
+  assert.equal(pruefeUmwelt(seite({ text: 'Hallo', textVoll: 'Hallo klimaneutral' })).status, 'hinweis');
 });
 
 test('Widerruf und Umwelt: Browserfehler und Abfrageseite sind nicht prüfbar', () => {
@@ -152,16 +153,61 @@ test('ladeSeite: Beschriftung sichtbarer Knöpfe, ohne Feldinhalte, Verstecktes,
   } finally { await server.schliessen(); }
 });
 
-test('ladeSeite: Text ohne Auswahllisten, Seite danach unverändert, auch mit strenger CSP', async () => {
-  const seiteMitListe = '<body><p>Anfang</p><select style="display:block!important;color:red"><option>Punkt eins</option><option>Punkt zwei</option></select><select><option>Drei</option></select><p>Ende</p></body>';
-  const server = await starteServer((req, res) => { res.writeHead(200, { ...kopf, 'content-security-policy': "default-src 'none'; style-src 'none'" }); res.end(seiteMitListe); });
+// Absätze, Umbrüche, Inline-Text, Verstecktes und Felder rund um Auswahllisten.
+const UM_LISTEN = (liste) => `<body>Anfang <b>fett</b>er Text ${liste} danach<br>neue Zeile<p>Ab<i>satz</i> <span>mit </span>Wort</p>
+  <div>Außen<div>Innen ${liste}</div>Rest</div><table><tr><td>Zelle1</td><td>${liste}Zelle2</td></tr></table><label>Größe ${liste}</label><ul><li>Eins</li><li>Zwei${liste}</li></ul>
+  <div style="display:none">weg1${liste}</div><div style="visibility:hidden">weg2 ${liste}<p style="visibility:visible">da</p></div><div style="display:contents">Durch${liste}<p>gereicht</p></div>
+  <section>${liste}<script type="text/x">weg3</script><style>.weg4{}</style><textarea>weg5</textarea><input value="weg6"><p style="display:none">weg7</p><p>klima&shy;neutral</p></section>
+  <details><summary>Mehr${liste}</summary>weg8<p>weg9 ${liste}</p></details><form>${liste}<button>Los</button></form>Ende</body>`;
+
+test('ladeSeite: Text ohne Auswahllisten ist derselbe wie auf der Seite ohne Listen', async () => {
+  const LISTE = '<select><option>Punkt eins</option><optgroup label="G"><option>Punkt zwei</option></optgroup></select>';
+  const server = await starteServer((req, res, { pfad }) => { res.writeHead(200, kopf); res.end(UM_LISTEN(pfad === '/mit' ? LISTE : '')); });
   try {
     const { abruf, chromePfad } = testOptionen(server);
-    const { textVoll, textOhneAuswahl, html } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
-    assert.match(textVoll, /Punkt zwei/);
-    assert.equal(textOhneAuswahl.replace(/\s+/g, ' '), 'Anfang Ende');
-    assert.ok(html.includes('style="display:block!important;color:red"') && html.includes('<select><option>Drei'), html);
+    const [mit, ohne] = await Promise.all(['mit', 'ohne'].map((p) => ladeSeite(new URL(`https://shop.test/${p}`), { abruf, chromePfad })));
+    const glatt = (t) => normalisiereText(t).split(/\s+/);
+    assert.match(mit.textVoll, /Punkt zwei/);
+    assert.doesNotMatch(ohne.textVoll, /weg\d/);
+    assert.deepEqual(glatt(mit.textOhneAuswahl), glatt(ohne.textVoll));
+    assert.equal(ohne.textOhneAuswahl, ohne.textVoll);
   } finally { await server.schliessen(); }
+});
+
+test('ladeSeite: Auswerten verändert die fremde Seite nicht und löst keine Anfrage aus', async () => {
+  const server = await starteServer((req, res, { pfad }) => {
+    res.writeHead(200, kopf);
+    res.end(pfad === '/' ? `<style>select[style*="none"] + p { display: none } p.b { display: none } select[style*="none"] + p.b { display: block }</style>
+      <select><option>eins</option></select><p>klimaneutral</p><select style="color:RED"><option>zwei</option></select><p class="b">umweltfreundlich</p>
+      <script>new MutationObserver(() => { new Image().src = '/geaendert'; }).observe(document.documentElement, { attributes: true, childList: true, subtree: true, characterData: true });</script>` : '');
+  });
+  try {
+    const { abruf, chromePfad } = testOptionen(server);
+    const s = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    assert.deepEqual(findeUmweltbegriffe(s.textOhneAuswahl), ['klimaneutral']);
+    assert.deepEqual(s.anfragen.filter((a) => a.url.includes('geaendert')), []);
+  } finally { await server.schliessen(); }
+});
+
+test('ladeSeite: sehr tief verschachtelte Seite bricht die Auswertung nicht ab', async () => {
+  const server = await starteServer((req, res) => {
+    res.writeHead(200, kopf);
+    res.end('<body><p>klimaneutral</p><script>let e = document.body; for (let i = 0; i < 2500; i++) { const d = document.createElement("span"); e.append(d); e = d; } e.innerHTML = "<select><option>x</option></select>";</script>');
+  });
+  try {
+    const { abruf, chromePfad } = testOptionen(server);
+    const s = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    assert.equal(s.fehler, undefined);
+    assert.deepEqual(findeUmweltbegriffe(s.textOhneAuswahl), ['klimaneutral']);
+  } finally { await server.schliessen(); }
+});
+
+test('Widerruf und Umwelt: Text ohne Auswahllisten vor Volltext vor gekürztem Text', () => {
+  const t = 'Vertrag widerrufen, klimaneutral';
+  const status = (extra) => [pruefeWiderruf, pruefeUmwelt].map((f) => f(seite({ links: [KORB], ...extra })).status);
+  assert.deepEqual(status({ text: 'Hallo', textVoll: t }), ['nicht_pruefbar', 'hinweis']);
+  assert.deepEqual(status({ text: t }), ['nicht_pruefbar', 'hinweis']);
+  assert.deepEqual(status({ text: t, textVoll: t, textOhneAuswahl: '' }), ['hinweis', 'ok']);
 });
 
 test('pruefe() ohne Prüf-Browser: Impressum und Datenschutz auch bei „>“ in der Adresse gefunden', async () => {
