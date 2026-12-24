@@ -105,6 +105,13 @@ async function laufe(html) {
   } finally { await server.schliessen(); }
 }
 
+// Felder als Knopf sowie Felder in Knöpfen und Links, sichtbar und ausgeblendet.
+const FELDER = (wert) => ['', ' style="display:none"'].map((stil) => {
+  const felder = [`<textarea${stil}>${wert}</textarea>`, `<select${stil}><option>${wert}</option></select>`, `<div role="textbox"${stil}>${wert}</div>`].join('');
+  return `<textarea role="button"${stil}>${wert}</textarea><select role="button"${stil}><option>${wert}</option></select>
+    <div role="button">${felder}</div><a href="/feld">${felder}</a>`;
+}).join('');
+
 test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
   const faelle = [
     ['<a href="/warenkorb"><svg></svg></a><p>Klimaneutraler Versand</p>', [['hinweis'], ['hinweis']]],
@@ -114,6 +121,8 @@ test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
     ['<ol><li role="button" value="7"></li></ol><button></button><button>Vertrag widerrufen</button><p>klimaneutral</p>', [['nicht_pruefbar'], ['hinweis']]],
     // Feldinhalte sind keine Beschriftung.
     [['password', 'hidden', 'text'].map((t) => `<input type="${t}" role="button" value="Vertrag widerrufen">`).join('') + '<input role="button" value="Vertrag widerrufen"><a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
+    // Sichtbare Auswahlpunkte und Textbereiche gehören zum Text der Seite und zählen dort weiterhin, deshalb hier entfernt.
+    [FELDER('Vertrag widerrufen').replaceAll(/<select(?: role="button")?>.*?<\/select>|<div role="textbox">.*?<\/div>/g, '') + '<a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
     ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
   ];
   assert.deepEqual(await Promise.all(faelle.map(([html]) => laufe(`<body>${html}</body>`))), faelle.map(([, e]) => e));
@@ -130,6 +139,21 @@ test('ladeSeite: Knopf-Beschriftungen ohne Feldinhalte', async () => {
     const { knoepfe, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
     assert.equal(fehler, undefined);
     assert.deepEqual(knoepfe, ['Senden', 'Los', 'Weiter', 'Mehr']);
+  } finally { await server.schliessen(); }
+});
+
+test('ladeSeite: Beschriftungen von Knöpfen und Links ohne Inhalte von Textfeldern und Auswahllisten', async () => {
+  const server = await starteServer((req, res) => {
+    res.writeHead(200, kopf);
+    res.end(`${FELDER('geheim')}<div role="button" contenteditable>geheim</div><button>Suche <span>starten</span><textarea>geheim</textarea><style>.geheim{}</style></button>
+      <button><span style="display:none">Menü</span></button><a href="/a">Zur <b>Kasse</b><select><option>geheim</option></select></a><a href="/b">Impressum</a>`);
+  });
+  try {
+    const { abruf, chromePfad } = testOptionen(server);
+    const { knoepfe, links, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    assert.equal(fehler, undefined);
+    assert.deepEqual(knoepfe.filter(Boolean), ['Suche starten', 'Menü']);
+    assert.deepEqual(links.map((l) => l.text), ['', '', 'Zur Kasse', 'Impressum']);
   } finally { await server.schliessen(); }
 });
 

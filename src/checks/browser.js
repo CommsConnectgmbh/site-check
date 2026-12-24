@@ -148,9 +148,22 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     if (antwort?.fehler) return { fehler: antwort.fehler };
     await page.waitForTimeout(3500);
     const auslesen = async () => ({ einbindungen: await mitFrist(page.evaluate(sammleEinbindungen), 8000, BLOCKIERT), ...await mitFrist(page.evaluate(() => {
-      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
-      // Bei Eingabefeldern nur echte Knöpfe: Der Wert anderer Felder ist ein Inhalt, keine Beschriftung.
-      const knoepfe = [...document.querySelectorAll('button, [role="button"]:not(input), input[type="submit"], input[type="button"]')].slice(0, 500).map((k) => String((k.tagName === 'INPUT' ? k.value : k.innerText || k.textContent) || '').trim().slice(0, 80));
+      // Beschriftung eines Links oder Knopfs. Was in einem Eingabefeld steht, ist ein Inhalt und keine Beschriftung:
+      // Steckt ein Feld darin, zählt nur der Text außerhalb der Felder.
+      const FELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false" i]), [role="textbox"], [role="searchbox"], [role="combobox"]';
+      const beschriftung = (e) => {
+        if (e.matches('input[type="submit"], input[type="button"]')) return e.value;
+        if (e.matches(FELD)) return '';
+        if (!e.querySelector(FELD)) return e.innerText || e.textContent;
+        const lauf = document.createTreeWalker(e, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (
+          n.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : n.matches(`${FELD}, script, style`) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP));
+        let text = '';
+        while (lauf.nextNode()) text += lauf.currentNode.data;
+        return text;
+      };
+      const kurz = (e) => String(beschriftung(e) || '').trim().slice(0, 80);
+      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: kurz(a), href: a.href }));
+      const knoepfe = [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].slice(0, 500).map(kurz).filter(Boolean);
       // textVoll: Ein KI-Hinweis steht oft erst am Ende langer Seiten (Fußzeile).
       // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
       const dargestellt = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
