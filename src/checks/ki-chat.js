@@ -1,7 +1,7 @@
 // Bekannte Chat-Dienste und ein KI-Hinweis im Text der Startseite.
 // Wertet nur aus, was der Prüf-Browser ohnehin geladen hat: keine eigene Anfrage, kein Klick.
 import { befund, ok, nichtPruefbar } from '../befund.js';
-import { istAbfrageText, abfrageGrund } from '../abfrage.js';
+import { seitenGrund } from '../abfrage.js';
 import { normalisiereText } from '../text.js';
 
 const ID = 'ki-chat-hinweis';
@@ -125,9 +125,8 @@ export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT
 
 /** Wertet das Ergebnis von ladeSeite aus. */
 export function pruefeKiChat(seite) {
-  if (seite.fehler) return kiChatNichtPruefbar(seite.fehler);
-  const abfrage = seite.abfrage || (istAbfrageText(seite.titel, seite.text) ? 'Browser-Abfrage' : null);
-  if (abfrage) return kiChatNichtPruefbar(abfrageGrund(abfrage));
+  const grund = seitenGrund(seite);
+  if (grund) return kiChatNichtPruefbar(grund);
 
   const dienste = erkenneChatDienste(seite);
   if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');

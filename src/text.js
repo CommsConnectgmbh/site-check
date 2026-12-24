@@ -38,14 +38,59 @@ export function normalisiereText(text) {
 const INLINE = 'a|abbr|b|bdi|bdo|cite|code|data|dfn|em|font|i|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr|nobr';
 const BLOCK = 'br|p|div|li|h[1-6]|tr|td|th|dt|dd|section|article|header|footer|address|table|thead|tbody|ul|ol|dl|nav|main|aside|blockquote|pre|hr|figure|figcaption|form|fieldset|legend|caption';
 
+// Beliebige Seiten dürfen den Check nicht ausbremsen: Fehlt das schließende Zeichen, sucht ein regulärer Ausdruck
+// von jedem Anfang aus bis zum Textende (quadratischer Aufwand). Hinter dem letzten Schluss gibt es keinen Treffer.
+const bisLetztes = (s, schluss, ersetze) => {
+  const ende = s.lastIndexOf(schluss) + schluss.length;
+  return ende < schluss.length ? s : ersetze(s.slice(0, ende)) + s.slice(ende);
+};
+
+/** Ersetzt script, style, noscript, template und svg samt Inhalt durch ein Leerzeichen. */
+function ohneUnsichtbare(s) {
+  const auf = /<(script|style|noscript|template|svg)\b/gi;
+  const zu = {}; // je Element die Suche nach dem Schluss; null, sobald keiner mehr folgt
+  let text = '';
+  let ab = 0;
+  for (let m; (m = auf.exec(s));) {
+    const name = m[1].toLowerCase();
+    if (zu[name] === null) continue;
+    zu[name] ??= new RegExp(`</${name}\\s*>`, 'gi');
+    zu[name].lastIndex = auf.lastIndex;
+    if (!zu[name].exec(s)) { zu[name] = null; continue; }
+    text += `${s.slice(ab, m.index)} `;
+    ab = auf.lastIndex = zu[name].lastIndex;
+  }
+  return text + s.slice(ab);
+}
+
+const INLINE_TAG = new RegExp(`<\\/?(?:${INLINE})\\b[^>]*>`, 'gi');
+const BLOCK_TAG = new RegExp(`<\\/?(?:${BLOCK})\\b[^>]*>`, 'gi');
+
 export function htmlZuText(html) {
-  const ohne = String(html ?? '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    // Zeilenumbrüche im Quelltext sind nur Leerraum; Zeilen entstehen durch Block-Elemente.
-    .replace(/\s+/g, ' ')
-    .replace(new RegExp(`<\\/?(?:${INLINE})\\b[^>]*>`, 'gi'), '')
-    .replace(new RegExp(`<\\/?(?:${BLOCK})\\b[^>]*>`, 'gi'), '\n')
-    .replace(/<[^>]+>/g, ' ');
-  return normalisiereText(entitiesAufloesen(ohne));
+  let s = bisLetztes(String(html ?? ''), '-->', (t) => t.replace(/<!--[\s\S]*?-->/g, ''));
+  // Zeilenumbrüche im Quelltext sind nur Leerraum; Zeilen entstehen durch Block-Elemente.
+  s = ohneUnsichtbare(s).replace(/\s+/g, ' ');
+  s = bisLetztes(s, '>', (t) => t.replace(INLINE_TAG, ''));
+  s = bisLetztes(s, '>', (t) => t.replace(BLOCK_TAG, '\n'));
+  s = bisLetztes(s, '>', (t) => t.replace(/<[^>]+>/g, ' '));
+  return normalisiereText(entitiesAufloesen(s));
+}
+
+/** Links aus rohem HTML als { href, html }, für Seiten, die der Prüf-Browser nicht laden konnte. */
+export function linksAusHtml(html) {
+  const s = String(html ?? '');
+  const links = [];
+  const auf = /<a\b([^>]*)>/gi;
+  const zu = /<\/a>/gi;
+  const suche = s.slice(0, s.lastIndexOf('>') + 1);
+  for (let m; (m = auf.exec(suche));) {
+    const href = [...m[1].matchAll(/href=["']([^"']+)["']/gi)].at(-1)?.[1];
+    if (!href) continue;
+    zu.lastIndex = auf.lastIndex;
+    const ende = zu.exec(suche);
+    if (!ende) break;
+    links.push({ href, html: s.slice(auf.lastIndex, ende.index) });
+    auf.lastIndex = zu.lastIndex;
+  }
+  return links;
 }

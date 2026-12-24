@@ -37,3 +37,10 @@ export function istAbfrageText(titel, text) {
 }
 
 export const abfrageGrund = (anbieter) => `Bot-Schutz (${anbieter}) hat statt der echten Seite eine Abfrageseite geliefert; deren Antwort wird nicht gewertet.`;
+
+/** Grund, warum die vom Prüf-Browser geladene Seite nicht ausgewertet werden kann, sonst null. */
+export function seitenGrund(seite) {
+  if (seite.fehler) return seite.fehler;
+  const abfrage = seite.abfrage || (istAbfrageText(seite.titel, seite.text) ? 'Browser-Abfrage' : null);
+  return abfrage ? abfrageGrund(abfrage) : null;
+}

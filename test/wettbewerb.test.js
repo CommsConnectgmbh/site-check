@@ -1,0 +1,118 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { hatWarenkorb, hatWiderrufsfunktion, findeUmweltbegriffe, pruefeWiderruf, pruefeUmwelt } from '../src/checks/wettbewerb.js';
+import { pruefe, punkte } from '../src/pruefen.js';
+import { starteServer, testOptionen } from './hilfen.js';
+
+const link = (text, pfad = '/x') => ({ text, href: `https://shop.test${pfad}` });
+const KORB = link('Warenkorb', '/warenkorb');
+const seite = (extra = {}) => ({ links: [], text: '', ...extra });
+
+test('Widerruf: Warenkorb-Link an Text oder Pfad erkannt', () => {
+  for (const l of [KORB, link('Zum Warenkorb'), link('Mein Warenkorb (2)'), link('Warenkorb 0 Artikel 0,00 €'), link('Einkaufswagen'), link('Cart'), link('Basket 3'),
+    link('', '/cart'), link('', '/de/cart/'), link('', '/checkout/cart/'), link('', '/warenkorb.html'), link('', '/shop/warenkorb?x=1')]) {
+    assert.equal(hatWarenkorb([l]), true, JSON.stringify(l));
+  }
+  for (const l of [link('Shop'), link('Warenkorbabbrecher zurückgewinnen'), link('Cart abandonment software'), link('So füllen Sie Ihren Warenkorb richtig'), link('Go-Kart', '/kart'),
+    link('', '/cartoon'), link('', '/blog/2026/12/cart'), link('', '/produkte/warenkorb-software'), { text: 'Warenkorb', href: 'javascript:void(0)' }, { text: '', href: 'kein link/cart' }]) {
+    assert.equal(hatWarenkorb([l]), false, JSON.stringify(l));
+  }
+});
+
+test('Widerruf: typische Beschriftungen in Link oder Text', () => {
+  for (const t of ['Vertrag widerrufen', 'VERTRAG WIDERRUFEN', 'Vertrag hier widerrufen', 'Vertrag jetzt online widerrufen', 'Bestellung widerrufen', 'Kauf widerrufen', 'Widerruf erklären',
+    'Widerruf einreichen', 'Online-Widerruf', 'Withdraw from contract here', 'Withdraw from the contract']) {
+    assert.equal(hatWiderrufsfunktion({ links: [link(t)], text: '' }), true, `Link ${t}`);
+    assert.equal(hatWiderrufsfunktion({ links: [], text: `Start\n${t}\nImpressum` }), true, `Text ${t}`);
+  }
+  for (const t of ['Widerrufsbelehrung', 'Widerruf', 'Widerrufsrecht', 'Muster-Widerrufsformular', 'Sie können Ihre Einwilligung jederzeit widerrufen.', 'Cookie-Einwilligung hier widerrufen',
+    'Vertrag kündigen', 'Withdraw consent', 'Unser Vertrag. Einwilligung widerrufen']) {
+    assert.equal(hatWiderrufsfunktion({ links: [link(t)], text: t }), false, t);
+  }
+});
+
+test('Widerruf: Ergebnisse mit festem Wortlaut, nie „ok“ bei gefundener Beschriftung', () => {
+  const kurz = (b) => [b.id, b.bereich, b.schwere, b.status, b.titel];
+  assert.deepEqual(kurz(pruefeWiderruf(seite({ links: [link('Start')] }))), ['widerruf-funktion', 'recht', 'info', 'ok', 'Kein Warenkorblink auf der Startseite gefunden']);
+  const fehlt = pruefeWiderruf(seite({ links: [KORB, link('Widerrufsbelehrung')] }));
+  assert.deepEqual(kurz(fehlt), ['widerruf-funktion', 'recht', 'info', 'hinweis', 'Warenkorb erkannt, keine Widerrufsfunktion auf der Startseite gefunden']);
+  assert.match(fehlt.detail, /kann anders beschriftet sein oder sich im Kundenkonto oder auf einer anderen Seite befinden/);
+  assert.match(fehlt.tipp, /^Wenn Verbraucher .* ein Widerrufsrecht haben,.*§ 356a BGB\.$/);
+  const da = pruefeWiderruf(seite({ links: [KORB, link('Vertrag widerrufen')] }));
+  assert.deepEqual(kurz(da), ['widerruf-funktion', 'recht', 'info', 'nicht_pruefbar', 'Mögliche Widerrufsfunktion auf der Startseite gefunden']);
+  assert.match(da.detail, /kann nicht feststellen, ob die Funktion funktioniert und für Ihre Verträge gilt/);
+});
+
+test('Umwelt: Begriffe gebeugt erkannt, je einmal und in fester Schreibweise', () => {
+  for (const [t, erwartet] of [
+    ['Unsere umweltfreundlichen Verpackungen', ['umweltfreundlich']], ['KLIMANEUTRALER Versand', ['klimaneutral']], ['Umweltschonendere Reinigung', ['umweltschonend']],
+    ['CO₂-neutral geliefert, CO2-neutrale Produktion', ['CO2-neutral']], ['CO2 neutral', ['CO2-neutral']], ['Klimapositives Hosting', ['klimapositiv']], ['biologisch abbaubare Folie', ['biologisch abbaubar']],
+    ['Eco-friendly and carbon neutral', ['eco-friendly', 'carbon neutral']], ['umwelt\u00adfreundlich', ['umweltfreundlich']],
+    ['klimaneutral, umweltfreundlich, klimaneutral', ['umweltfreundlich', 'klimaneutral']],
+    ['Nachhaltiger Erfolg', []], ['Klimaneutralität ist ein Ziel der EU', []], ['Klimaanlage neutral bewertet', []], ['Unklimaneutral', []], ['Umweltrecht und Umweltberatung', []], ['', []],
+  ]) assert.deepEqual(findeUmweltbegriffe(t), erwartet, t);
+});
+
+test('Umwelt: Ergebnisse mit festem Wortlaut, ohne Text der Seite', () => {
+  const ok = pruefeUmwelt(seite({ text: 'Hallo' }));
+  assert.deepEqual([ok.id, ok.bereich, ok.schwere, ok.status, ok.titel], ['umwelt-aussage', 'recht', 'info', 'ok', 'Keiner der gesuchten Umweltbegriffe auf der Startseite gefunden']);
+  const b = pruefeUmwelt(seite({ text: 'Passwort: geheim klimaneutraler umweltfreundlicher geheim2' }));
+  assert.deepEqual([b.status, b.schwere, b.titel], ['hinweis', 'info', 'Hinweis auf eine Umweltaussage auf der Startseite gefunden']);
+  assert.equal(b.detail, 'Im Text Ihrer Startseite wurden folgende Begriffe gefunden: „umweltfreundlich“, „klimaneutral“. Der Check kann nicht beurteilen, worauf sich die Aussagen beziehen, ob sie verneint werden oder ob Nachweise vorliegen.');
+  assert.match(b.tipp, /Anhang zu § 3 Abs\. 3 UWG, Nr\. 4a bis 4c\.$/);
+  // Der volle Text zählt, nicht nur der Anfang.
+  assert.equal(pruefeUmwelt(seite({ text: 'Hallo', textVoll: 'Hallo klimaneutral' })).status, 'hinweis');
+});
+
+test('Widerruf und Umwelt: Browserfehler und Abfrageseite sind nicht prüfbar', () => {
+  for (const s of [{ fehler: 'Zeitüberschreitung' }, seite({ abfrage: 'Cloudflare' }), seite({ titel: 'Just a moment...', text: 'Checking your browser' })]) {
+    for (const f of [pruefeWiderruf, pruefeUmwelt]) { const b = f(s); assert.equal(b.status, 'nicht_pruefbar'); assert.ok(b.detail); }
+  }
+});
+
+test('Widerruf und Umwelt verändern keinen Punktwert', () => {
+  const gut = { id: 'y', status: 'ok', schwere: 'info' };
+  const np = { id: 'x', status: 'nicht_pruefbar', schwere: 'info' };
+  for (const basis of [[], [gut], [np], [gut, np], [gut, gut, np]]) for (const id of ['widerruf-funktion', 'umwelt-aussage']) for (const status of ['ok', 'hinweis', 'nicht_pruefbar']) {
+    assert.equal(punkte([...basis, { id, bereich: 'recht', schwere: 'info', status }]), punkte(basis), `${id} ${status}`);
+  }
+});
+
+test('Widerruf und Umwelt: lange präparierte Texte kosten linearen Aufwand', () => {
+  for (const teil of ['vertrag ', 'vertrag a ', 'widerruf ', 'withdraw from ', 'CO2 ', 'umwelt', 'klima', 'biologisch ', 'a', ' ', 'online-']) {
+    const text = teil.repeat(500_000 / teil.length);
+    const t = performance.now();
+    hatWiderrufsfunktion({ links: [], text }); findeUmweltbegriffe(text);
+    const ms = performance.now() - t;
+    assert.ok(ms < 1500, `${teil}: ${Math.round(ms)} ms`);
+  }
+});
+
+const kopf = { 'content-type': 'text/html; charset=utf-8' };
+async function laufe(html) {
+  const server = await starteServer((req, res, { host, pfad }) => {
+    if (host === 'shop.test' && pfad === '/') { res.writeHead(200, kopf); return res.end(html); }
+    res.writeHead(404, kopf); return res.end('');
+  });
+  try {
+    const { befunde } = await pruefe('https://shop.test/', testOptionen(server));
+    return ['widerruf-funktion', 'umwelt-aussage'].map((id) => befunde.filter((b) => b.id === id).map((b) => b.status));
+  } finally { await server.schliessen(); }
+}
+
+test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
+  const faelle = [
+    ['<a href="/warenkorb"><svg></svg></a><p>Klimaneutraler Versand</p>', [['hinweis'], ['hinweis']]],
+    ['<a href="/cart">Cart</a><button>Vertrag widerrufen</button>', [['nicht_pruefbar'], ['ok']]],
+    ['<a href="/cart">Cart</a><input type="submit" value="Bestellung widerrufen">', [['nicht_pruefbar'], ['ok']]],
+    ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
+  ];
+  assert.deepEqual(await Promise.all(faelle.map(([html]) => laufe(`<body>${html}</body>`))), faelle.map(([, e]) => e));
+});
+
+test('Widerruf und Umwelt in pruefe(): Bot-Schutz ergibt nicht prüfbar', async () => {
+  const e = await pruefe('https://shop.test/', testOptionen({
+    abruf: async (href) => ({ ok: true, url: String(href), status: 403, headers: new Headers({ 'x-vercel-mitigated': 'challenge' }), text: '<a href="/cart">', kette: [] }),
+  }));
+  assert.deepEqual(e.befunde.filter((b) => ['widerruf-funktion', 'umwelt-aussage'].includes(b.id)).map((b) => b.status), ['nicht_pruefbar', 'nicht_pruefbar']);
+});

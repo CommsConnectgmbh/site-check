@@ -8,6 +8,7 @@ import { pruefeDateien } from './checks/dateien.js';
 import { pruefeGeheimnisse } from './checks/geheimnisse.js';
 import { pruefeWordPress } from './checks/wordpress.js';
 import { pruefeKiChat, kiChatNichtPruefbar } from './checks/ki-chat.js';
+import { pruefeWiderruf, pruefeUmwelt, wettbewerbNichtPruefbar } from './checks/wettbewerb.js';
 import { pruefeVorschau } from './checks/vorschau.js';
 import { ladeSeite, werteBrowserAus, ordneEin } from './checks/browser.js';
 import {
@@ -15,7 +16,7 @@ import {
   IMPRESSUM_TEXT, IMPRESSUM_HREF, DATENSCHUTZ_TEXT, DATENSCHUTZ_HREF,
 } from './checks/recht.js';
 import { nichtPruefbar } from './befund.js';
-import { htmlZuText } from './text.js';
+import { htmlZuText, linksAusHtml } from './text.js';
 import { botSchutz, istAbfrageText, abfrageGrund } from './abfrage.js';
 
 export { htmlZuText };
@@ -95,6 +96,7 @@ export async function pruefe(eingabe, optionen = {}) {
         nichtPruefbar('geheimnisse', 'sicherheit', 'Geheime Schlüssel im Browser-Code', grund),
         nichtPruefbar('browser', 'recht', 'Seite im Browser laden', grund),
         kiChatNichtPruefbar(grund),
+        ...wettbewerbNichtPruefbar(grund),
         nichtPruefbar('impressum-link', 'recht', 'Impressum-Link', grund),
         nichtPruefbar('datenschutz-link', 'recht', 'Datenschutzerklärung-Link', grund),
         nichtPruefbar('og-image', 'vorschau', 'Link-Vorschau (og:image)', grund),
@@ -123,15 +125,15 @@ export async function pruefe(eingabe, optionen = {}) {
       befunde.push(...await pruefeWordPress(html, adressen, { verzeichnis: optionen.wpVerzeichnis }));
     } catch { /* WordPress-Befunde sind optional. */ }
   }
-  befunde.push(...werteBrowserAus(endUrl, seite), pruefeKiChat(seite));
+  befunde.push(...werteBrowserAus(endUrl, seite), pruefeKiChat(seite), pruefeWiderruf(seite), pruefeUmwelt(seite));
   // Link-Vorschau aus dem ausgelieferten HTML (Vorschau-Dienste führen kein JavaScript aus)
   befunde.push(...await pruefeVorschau(endUrl, haupt.text, seite.fehler || browserGeblockt ? '' : seite.html, ctx));
 
   // Links aus dem Browser, sonst aus dem rohen HTML der Startseite
   let links = browserGeblockt || seite.fehler ? [] : (seite.links || []);
   if (!links.length) {
-    links = [...haupt.text.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((m) => {
-      try { return { href: new URL(m[1], endUrl).href, text: htmlZuText(m[2]) }; } catch { return null; }
+    links = linksAusHtml(haupt.text).map((l) => {
+      try { return { href: new URL(l.href, endUrl).href, text: htmlZuText(l.html) }; } catch { return null; }
     }).filter(Boolean);
   }
   const impressumUrl = findeLink(links, IMPRESSUM_TEXT, IMPRESSUM_HREF);
@@ -155,11 +157,12 @@ export async function pruefe(eingabe, optionen = {}) {
 }
 
 const GEWICHT = { hoch: 25, mittel: 10, niedrig: 4, info: 0 };
+const OHNE_WERTUNG = new Set(['ki-chat-hinweis', 'widerruf-funktion', 'umwelt-aussage']);
 export function punkte(befunde) {
   // Ohne ausreichende Grundlage kein Punktwert: Wäre die Hälfte oder mehr nicht prüfbar
   // (z. B. Bot-Abfrage vor der Seite), ergäbe der Abzug ein falsch gutes Ergebnis.
-  // Der KI-Chat-Punkt zählt nie mit: Der Check weiß nicht, ob im Chat eine KI antwortet.
-  const wertbar = befunde.filter((b) => b.id !== 'ki-chat-hinweis' && !(b.id?.startsWith('wp-') && b.status === 'hinweis' && b.schwere === 'info'));
+  // Reine Hinweise zählen nie mit: Ob eine KI antwortet, ein Widerrufsrecht besteht oder ein Nachweis vorliegt, weiß der Check nicht.
+  const wertbar = befunde.filter((b) => !OHNE_WERTUNG.has(b.id) && !(b.id?.startsWith('wp-') && b.status === 'hinweis' && b.schwere === 'info'));
   const nichtPruefbar = wertbar.filter((b) => b.status === 'nicht_pruefbar').length;
   if (!wertbar.length || nichtPruefbar * 2 >= wertbar.length) return null;
   let abzug = 0;
