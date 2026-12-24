@@ -139,7 +139,9 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     const auslesen = () => mitFrist(page.evaluate(() => {
       const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
       // textVoll: Ein KI-Hinweis steht oft erst am Ende langer Seiten (Fußzeile).
-      const textVoll = document.body ? document.body.innerText.slice(0, 500_000) : '';
+      // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
+      const sichtbar = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
+      const textVoll = sichtbar ? document.body.innerText.slice(0, 500_000) : '';
       return { links, text: textVoll.slice(0, 20000), textVoll, html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
     }), 8000, 'Seite reagiert nicht (Skript blockiert die Auswertung)');
     let daten;

@@ -307,6 +307,27 @@ test('KI-Chat in pruefe(): Dienst ohne und mit Hinweis am Ende einer langen Seit
   assert.deepEqual(mit.b.map((x) => x.titel), ['Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden']);
 });
 
+test('KI-Chat in pruefe(): Text einer vollständig ausgeblendeten Seite zählt nicht als sichtbar', async () => {
+  const satz = 'Sie chatten mit einer KI.';
+  const inhalt = `${skript(INTERCOM)}<p>${satz}</p><script>var hinweis = "${satz}";</script>`;
+  const faelle = [
+    ['body ausgeblendet', `<html><body style="display:none">${inhalt}</body></html>`, 'hinweis'],
+    ['html ausgeblendet', `<html style="display:none"><body>${inhalt}</body></html>`, 'hinweis'],
+    ['body unsichtbar', `<html><body style="visibility:hidden">${inhalt}</body></html>`, 'hinweis'],
+    ['Inhalt übersprungen', `<html><body style="content-visibility:hidden">${inhalt}</body></html>`, 'hinweis'],
+    ['nur Absatz ausgeblendet', `<html><body>${inhalt.replace('<p>', '<p style="display:none">')}<p>Hallo</p></body></html>`, 'hinweis'],
+    ['sichtbar', `<html><body>${inhalt}</body></html>`, 'nicht_pruefbar'],
+    ['sichtbar ohne eigene Box', `<html><body style="display:contents">${inhalt}</body></html>`, 'nicht_pruefbar'],
+  ];
+  const ergebnisse = [];
+  for (const [name, html] of faelle) {
+    const { b } = await laufe(html);
+    assert.match(b[0].detail, /Intercom/, name);
+    ergebnisse.push([name, b[0].status]);
+  }
+  assert.deepEqual(ergebnisse, faelle.map(([name, , status]) => [name, status]));
+});
+
 test('KI-Chat in pruefe(): ohne Dienst ok, ohne Browser nicht prüfbar', async () => {
   const ohne = await laufe('<body><p>Hallo</p>');
   assert.deepEqual(ohne.b.map((x) => x.titel), ['Kein bekannter Chat-Dienst erkannt']);
