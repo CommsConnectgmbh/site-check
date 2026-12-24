@@ -1,3 +1,4 @@
+import { befundZeilen } from '../src/befund.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { erkenneChatDienste, findeKiAngabe, pruefeKiChat } from '../src/checks/ki-chat.js';
@@ -260,6 +261,8 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
   assert.equal(gefunden.status, 'ok');
   assert.equal(gefunden.titel, 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden');
   assert.equal(gefunden.detail, 'Der Check hat auf Ihrer Startseite Intercom, Crisp erkannt und die Stelle „Sie chatten mit einer KI.“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.');
+  // Der lesbare Bericht zeigt Fundstelle und Prüfbitte auch beim Status ok.
+  assert.deepEqual(befundZeilen(gefunden), [`✓ ${gefunden.titel} – ${gefunden.detail}`]);
   // Ein Hinweis, der nur im Quelltext steht, ist für Besucher nicht sichtbar.
   assert.equal(pruefeKiChat({ ...mit, html: '<p hidden>Sie chatten mit einer KI.</p>' }).status, 'hinweis');
 });
@@ -328,4 +331,13 @@ test('KI-Chat in pruefe(): Bot-Schutz ergibt nicht prüfbar', async () => {
     abruf: async (href) => ({ ok: true, url: String(href), status: 403, headers: new Headers({ 'x-vercel-mitigated': 'challenge' }), text: skript(INTERCOM), kette: [] }),
   }));
   assert.deepEqual(e.befunde.filter((x) => x.id === 'ki-chat-hinweis').map((x) => x.status), ['nicht_pruefbar']);
+});
+
+test('Bericht: Zeilen je Befund', () => {
+  const b = { titel: 'T', detail: '', tipp: '', schwere: 'hoch' };
+  assert.deepEqual(befundZeilen({ ...b, status: 'ok' }), ['✓ T']);
+  assert.deepEqual(befundZeilen({ ...b, status: 'ok', detail: 'D', tipp: 'X' }), ['✓ T – D']);
+  assert.deepEqual(befundZeilen({ ...b, status: 'problem', detail: 'D', tipp: 'X' }), ['✗ T [hoch] – D', '    → X']);
+  assert.deepEqual(befundZeilen({ ...b, status: 'hinweis', tipp: 'X' }), ['! T', '    → X']);
+  assert.deepEqual(befundZeilen({ ...b, status: 'nicht_pruefbar', detail: 'D' }), ['? T – D']);
 });

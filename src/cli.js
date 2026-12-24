@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Aufruf: sicherheits-check <adresse> [<adresse> ...] [--json] [--nur-probleme]
+import { befundZeilen } from './befund.js';
 import { pruefe, punkte } from './pruefen.js';
 
 const args = process.argv.slice(2);
@@ -11,7 +12,6 @@ if (!ziele.length) {
   process.exit(2);
 }
 
-const ZEICHEN = { ok: '✓', problem: '✗', hinweis: '!', nicht_pruefbar: '?' };
 const RANG = { hoch: 0, mittel: 1, niedrig: 2, info: 3 };
 
 const ergebnisse = [];
@@ -28,11 +28,7 @@ for (const z of ziele) {
           .sort((a, b) => (a.status === 'ok') - (b.status === 'ok') || RANG[a.schwere] - RANG[b.schwere]);
         if (!liste.length) continue;
         console.log(`### ${ueberschrift}`);
-        for (const b of liste) {
-          const s = b.status === 'problem' ? ` [${b.schwere}]` : '';
-          console.log(`${ZEICHEN[b.status]} ${b.titel}${s}${b.detail && b.status !== 'ok' ? ` – ${b.detail}` : ''}`);
-          if (b.tipp && b.status !== 'ok') console.log(`    → ${b.tipp}`);
-        }
+        for (const b of liste) for (const zeile of befundZeilen(b)) console.log(zeile);
       }
     }
   } catch (err) {
