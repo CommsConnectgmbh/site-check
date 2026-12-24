@@ -156,40 +156,21 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
         ? ((e.matches(KNOPF) ? e.value : e.innerText) || '').trim().slice(0, 80) : '');
       // text: auch verstecktes, etwa für ein Impressum im zugeklappten Menü. sichtbar: nur, was ein Besucher liest.
       const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href, sichtbar: sichtbar(a) }));
-      const knoepfe = [...document.querySelectorAll(`button, [role="button"]:not(a[href], input, textarea, select), ${KNOPF}`)].slice(0, 500).map(sichtbar).filter(Boolean);
+      const knoepfe = [...document.querySelectorAll(`button, [role="button"]:not(a[href], input, textarea, select, form), ${KNOPF}`)].slice(0, 500).map(sichtbar).filter(Boolean);
       // textVoll: Ein KI-Hinweis steht oft erst am Ende langer Seiten (Fußzeile).
       // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
       const dargestellt = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
-      const inhalt = document.body ? document.body.innerText.slice(0, 500_000) : '';
-      // innerText enthält auch nicht ausgewählte Punkte von Auswahllisten. Text ohne sie, ohne die Seite zu verändern:
-      // Wo eine Liste steckt, wird Kind für Kind gelesen, sonst liefert innerText den Text am Stück. Inline-Elemente mit
-      // Kindern ebenso einzeln: innerText verschluckt dort den Umbruch am Rand eines Blocks.
-      const listen = [...document.querySelectorAll('select')];
-      const mitListe = new Set();
-      for (const l of listen) for (let e = l; e && !mitListe.has(e); e = e.parentElement) mitListe.add(e);
-      const lies = (e, tiefe = 0) => {
-        if (e.matches('select, textarea, input')) return '';
-        if (e.matches('br')) return '\n';
-        const { display } = getComputedStyle(e);
-        // Für nicht dargestellte Elemente liefert innerText den Quelltext; display: contents gilt dabei als nicht dargestellt.
-        if (display !== 'contents' && !e.checkVisibility()) return '';
-        const inline = /^(inline|contents|ruby)/.test(display);
-        // HTML-Quelltext verschachtelt höchstens 512 Ebenen. Tiefer kommt nur ein Skript, dort reicht innerText.
-        const einzeln = tiefe < 600 && (mitListe.has(e) || display === 'contents' || (inline && e.firstElementChild && e instanceof HTMLElement));
-        const kind = (k) => (k.nodeType === Node.ELEMENT_NODE ? lies(k, tiefe + 1) : k.nodeType === Node.TEXT_NODE ? liesText(k) : '');
-        const t = einzeln ? [...e.childNodes].map(kind).join('') : e.innerText || '';
-        return inline ? t : `\n${t}\n`;
-      };
-      const liesText = (k) => {
-        if (!k.data.trim()) return ' ';
-        const stil = getComputedStyle(k.parentElement);
-        if (stil.visibility !== 'visible' || stil.contentVisibility === 'hidden' || k.parentElement.matches('details:not([open])')) return '';
-        const bereich = document.createRange();
-        bereich.selectNodeContents(k);
-        return bereich.getClientRects().length ? k.data.replace(/\s+/g, ' ') : '';
-      };
+      const ganz = document.body ? document.body.innerText : '';
+      const inhalt = ganz.slice(0, 500_000);
       const textVoll = dargestellt ? inhalt : '';
-      const textOhneAuswahl = dargestellt && listen.length ? lies(document.body).slice(0, 500_000) : textVoll;
+      // innerText enthält jeden Punkt sichtbarer Auswahllisten als eigene Zeile, auch nicht ausgewählte. Je Punkt wird eine
+      // gleichlautende Zeile geleert: Steht derselbe Text noch einmal auf der Seite, bleibt er dort erhalten.
+      const punkte = new Map();
+      for (const l of document.querySelectorAll('select')) {
+        if (l.checkVisibility({ visibilityProperty: true })) for (const z of l.innerText.split('\n')) punkte.set(z.trim(), (punkte.get(z.trim()) ?? 0) + 1);
+      }
+      const ohnePunkt = (z) => { const n = punkte.get(z.trim()); if (n) punkte.set(z.trim(), n - 1); return n ? '' : z; };
+      const textOhneAuswahl = dargestellt && punkte.size ? ganz.split('\n').map(ohnePunkt).join('\n').slice(0, 500_000) : textVoll;
       return { links, knoepfe, text: inhalt.slice(0, 20000), textVoll, textOhneAuswahl, html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
     }), 8000, BLOCKIERT) });
     let daten;

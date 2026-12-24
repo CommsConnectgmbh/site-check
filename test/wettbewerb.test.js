@@ -189,16 +189,29 @@ test('ladeSeite: Auswerten verändert die fremde Seite nicht und löst keine Anf
   } finally { await server.schliessen(); }
 });
 
-test('ladeSeite: sehr tief verschachtelte Seite bricht die Auswertung nicht ab', async () => {
-  const server = await starteServer((req, res) => {
-    res.writeHead(200, kopf);
-    res.end('<body><p>klimaneutral</p><script>let e = document.body; for (let i = 0; i < 2500; i++) { const d = document.createElement("span"); e.append(d); e = d; } e.innerHTML = "<select><option>x</option></select>";</script>');
-  });
+test('ladeSeite: Auswahlpunkte in Sonderfällen, Wortgrenzen und Treffer daneben bleiben erhalten', async () => {
+  const LISTE = '<select><option>Bitte wählen</option><option>Vertrag widerrufen</option><option>klimaneutral</option></select>';
+  const NAMEN = ['matches', 'checkVisibility', 'childNodes', 'firstElementChild', 'parentElement', 'innerText', 'textContent', 'querySelector', 'getClientRects', 'style'];
+  const faelle = {
+    // Von einem Skript tief verschachtelt, der Treffer steht nur in der Liste oder auch daneben.
+    tief: [`<p>eco-friendly</p><script>let e = document.body; for (let i = 0; i < 2500; i++) { const d = document.createElement('span'); e.append(d); e = d; } e.innerHTML = '${LISTE}';</script>`, ['eco-friendly'], false],
+    // Felder eines Formulars verdecken dessen gleichnamige Eigenschaften.
+    formular: [`<form role="button">${NAMEN.map((n) => `<input name="${n}">`).join('')}${LISTE}<p>umweltfreundlich</p></form>`, ['umweltfreundlich'], false],
+    trenner: [`<p>klima${LISTE}neutral</p><p>Vertrag ${LISTE} widerrufen</p>`, [], false],
+    umbruch: ['<p>klima<br style="display:none">neutral, <span style="display:inline-block">umwelt</span><b>freundlich</b></p><p>Vertrag <i>wider</i>rufen</p><select><option>x</option></select>', ['umweltfreundlich', 'klimaneutral'], true],
+    doppelt: [`${LISTE}<p>klimaneutral</p><p>Vertrag widerrufen</p>${LISTE}`, ['klimaneutral'], true],
+    versteckt: [`<div style="display:none">${LISTE}</div><div style="visibility:hidden">${LISTE}</div><details>${LISTE}</details><p>klimaneutral</p><p>Vertrag widerrufen</p>`, ['klimaneutral'], true],
+    mehrfach: [LISTE.replace('<select', '<select multiple').replace('<option>klima', '<optgroup label="klimapositiv"><option selected>  klima&shy;'), [], false],
+  };
+  const server = await starteServer((req, res, { pfad }) => { res.writeHead(200, kopf); res.end(`<!doctype html><body>${faelle[pfad.slice(1)]?.[0] ?? ''}</body>`); });
   try {
     const { abruf, chromePfad } = testOptionen(server);
-    const s = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
-    assert.equal(s.fehler, undefined);
-    assert.deepEqual(findeUmweltbegriffe(s.textOhneAuswahl), ['klimaneutral']);
+    const ist = {};
+    for (const [name] of Object.entries(faelle)) {
+      const s = await ladeSeite(new URL(`https://shop.test/${name}`), { abruf, chromePfad });
+      ist[name] = [s.fehler, findeUmweltbegriffe(s.textOhneAuswahl), hatWiderrufsfunktion({ text: s.textOhneAuswahl })];
+    }
+    assert.deepEqual(ist, Object.fromEntries(Object.entries(faelle).map(([n, [, u, w]]) => [n, [undefined, u, w]])));
   } finally { await server.schliessen(); }
 });
 
