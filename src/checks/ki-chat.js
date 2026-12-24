@@ -1,0 +1,170 @@
+// Bekannte Chat-Dienste und ein KI-Hinweis im sichtbaren Text der Startseite.
+// Wertet nur aus, was der Prüf-Browser ohnehin geladen hat: keine eigene Anfrage, kein Klick.
+import { befund, ok, nichtPruefbar } from '../befund.js';
+import { istAbfrageText, abfrageGrund } from '../abfrage.js';
+import { normalisiereText } from '../text.js';
+import { attribute } from './wordpress.js';
+
+const ID = 'ki-chat-hinweis';
+const BEREICH = 'recht';
+export const KI_CHAT_TITEL = 'Chat-Dienste und KI-Hinweise';
+
+// Nur Adressen aus Einbau-Anleitungen oder Quelltext der Anbieter (geprüft am 24.12.2026).
+const DIENSTE = [
+  // https://developers.intercom.com/installing-intercom/web/installation
+  { name: 'Intercom', host: /^widget\.intercom\.io$/, pfad: /^\/widget\// },
+  // https://docs.crisp.chat/guides/chatbox-sdks/web-sdk/
+  { name: 'Crisp', host: /^client\.crisp\.chat$/, pfad: /^\/l\.js$/ },
+  // https://developers.tidio.com/docs/widget-code-snipets
+  { name: 'Tidio', host: /^code\.tidio\.co$/, pfad: /^\// },
+  // https://developer.zendesk.com/documentation/zendesk-web-widget-sdks/sdks/web/messaging-show-web-widget/
+  { name: 'Zendesk', host: /^static\.zdassets\.com$/, pfad: /^\/ekr\/snippet\.js$/ },
+  // https://knowledge.hubspot.com/chatflows/chat-widget-is-not-appearing-on-your-pages
+  // Nur das Chat-Skript; das Tracking (hs-scripts.com, hs-analytics.net) zählt nicht.
+  { name: 'HubSpot-Chat', host: /(^|\.)usemessages\.com$/, pfad: /^\/conversations-embed\.js$/ },
+  // https://docs.lime-connect.com/setup/widget-integration/content-security-policy
+  { name: 'Userlike (Lime Connect)', host: /^userlike-cdn-widgets\.(s3-eu-west-1\.amazonaws|userlike)\.com$/, pfad: /^\// },
+  // https://devdocs.drift.com/docs/installation
+  { name: 'Drift', host: /^js\.driftt\.com$/, pfad: /^\/include\// },
+  // https://platform.text.com/docs/extending-chat-widget/javascript-api
+  { name: 'LiveChat', host: /^cdn\.livechatinc\.com$/, pfad: /^\/tracking\.js$/ },
+  // https://github.com/tawk/tawk-wordpress/blob/master/tawkto/templates/widget.php
+  { name: 'Tawk.to', host: /^embed\.tawk\.to$/, pfad: /^\// },
+  // https://docs.botpress.com/webchat/get-started/embedding-webchat/
+  { name: 'Botpress', host: /^cdn\.botpress\.cloud$/, pfad: /^\/webchat\// },
+  // https://www.voiceflow.com/docs/documentation/deploy/widget/web-chat-api
+  { name: 'Voiceflow', host: /^cdn\.voiceflow\.com$/, pfad: /^\/widget-next\/bundle\.mjs$/ },
+  // https://www.chatbase.co/blog/how-to-embed-chatgpt-on-your-website (embed.min.js)
+  // https://www.chatbase.com/docs/developer-guides/website-integration/iframe (chatbot-iframe)
+  { name: 'Chatbase', host: /^www\.chatbase\.com?$/, pfad: /^\/(embed\.min\.js$|chatbot-iframe\/)/ },
+  // https://docs.cloud.google.com/dialogflow/cx/docs/concept/integration/dialogflow-messenger (df-messenger.js)
+  // https://www.gstatic.com/dialogflow-console/fast/messenger/bootstrap.js (Lader von Google für Dialogflow ES)
+  { name: 'Dialogflow Messenger', host: /^www\.gstatic\.com$/, pfad: /^\/dialogflow-console\/fast\/(df-)?messenger\// },
+  // https://dev.landbot.io/sdks/widgets/introduction
+  { name: 'Landbot', host: /^cdn\.landbot\.io$/, pfad: /^\/landbot-3\// },
+];
+
+const MAX_TAG = 5000;
+
+/**
+ * Adressen aus Skripten und Rahmen im HTML. Links, Texte, Kommentare und reine Daten zählen nicht.
+ * Läuft einmal in Dokumentreihenfolge durch (linear, auch bei präparierten Seiten); so bleibt ein
+ * auskommentiertes Skript außen vor.
+ */
+function adressenImHtml(html) {
+  const adressen = [];
+  const quelle = String(html ?? '');
+  const anfang = /<!--|<(script|iframe)(?=[\s/>])/gi;
+  const skriptEnde = /<\/script\s*>/gi;
+  for (let m; (m = anfang.exec(quelle));) {
+    if (!m[1]) {
+      const zu = quelle.indexOf('-->', m.index + 4);
+      if (zu < 0) break;
+      anfang.lastIndex = zu + 3;
+      continue;
+    }
+    const tag = quelle.slice(anfang.lastIndex, anfang.lastIndex + MAX_TAG).match(/^((?:"[^"]*"|'[^']*'|[^"'<>])*)>/);
+    if (!tag) continue;
+    anfang.lastIndex += tag[0].length;
+    const a = attribute(tag[1]);
+    // Auch zurückgehaltene Adressen (data-src u. Ä.), die erst nach einer Einwilligung laden.
+    for (const [name, wert] of Object.entries(a)) if (/(^|-)src$/.test(name)) adressen.push(wert);
+    if (m[1].toLowerCase() !== 'script') continue;
+    skriptEnde.lastIndex = anfang.lastIndex;
+    const ende = skriptEnde.exec(quelle);
+    const inhalt = quelle.slice(anfang.lastIndex, ende ? ende.index : quelle.length);
+    if (!/json/i.test(a.type || '')) {
+      for (const [adresse] of inhalt.replaceAll('\\/', '/').matchAll(/(?:https?:)?\/\/[^\s"'`<>\\]+/gi)) adressen.push(adresse);
+    }
+    if (!ende) break;
+    anfang.lastIndex = skriptEnde.lastIndex;
+  }
+  return adressen;
+}
+
+/** Namen der erkannten Chat-Dienste, jeder einmal, in fester Reihenfolge. */
+export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = {}) {
+  const gefunden = new Set();
+  for (const adresse of [...anfragen.map((a) => a.url), ...skripte, ...adressenImHtml(html)]) {
+    let url;
+    try { url = new URL(adresse, 'https://seite.invalid/'); } catch { continue; }
+    if (!['http:', 'https:'].includes(url.protocol)) continue;
+    const dienst = DIENSTE.find((d) => d.host.test(url.hostname) && d.pfad.test(url.pathname));
+    if (dienst) gefunden.add(dienst.name);
+  }
+  return DIENSTE.map((d) => d.name).filter((name) => gefunden.has(name));
+}
+
+// --- KI-Hinweis ---------------------------------------------------------------------------
+// Gesucht wird eine Aussage über den Chat, den Assistenten oder das Gespräch selbst. „KI“
+// allein, Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) und Verneinungen zählen
+// nicht. Im Zweifel lieber kein Treffer: Der Hinweis dazu ist ohne Einfluss auf den Punktwert.
+const VOR = '(?<![\\p{L}\\p{N}-])';
+const KI = `${VOR}(?:KI|AI|künstliche[nr]? Intelligenz|artificial intelligence)`;
+const BOT = '(?:system|assistent(?:en|in)?|assistant|chat-?bot|chat|bot|agent(?:en)?|(?:sprach)?modell|model|tool)';
+const ENDE = '(?![\\p{L}\\p{N}]|-\\p{L})(?! (?:expert|berat|spezialist|fach|team|agentur|consult|specialist|engineer|professional|strateg|advis|profi|coach|trainer|unternehmen|compan))';
+const ART_KI = '(?:[- ](?:gestützt|basiert|generiert|betrieben|powered|based|driven|generated)(?:e[nmrs]?)?)?';
+const KI_ANGABE = `${KI}${ART_KI}(?:[- ]${BOT})?${ENDE}`;
+const KI_BOT = `${KI}${ART_KI}[- ]${BOT}${ENDE}`;
+const ADJ = '(?:(?:virtuelle|digitale|automatische|automatisierte|intelligente|generative|virtual|digital|automated|generative|friendly)[nmrs]? ){0,2}';
+const ARTIKEL = '(?:einer|einem|unserer|unserem|dieser|diesem|der|dem|an?|our|the|this)';
+const MIT_KI = `(?:mit|with|to) (?:\\p{L}+, )?${ARTIKEL} ${ADJ}${KI_ANGABE}`;
+const LUECKE = '(?: [^\\n]{0,80}?)? ';
+// Nur diese Wörter dürfen zwischen „Chat ist/antwortet …“ und der KI-Angabe stehen.
+const BINDEWORT = '(?:(?:Ihnen|Sie|dir|dich|euch|eine?[mnr]?|unsere?[mr]?|von|durch|mit|mithilfe|auf|vollständig|teilweise|automatisch|an?|our|by|with|on|powered|operated|run|provided|generated|written|based|built|fully|partly|automatically) ){0,5}';
+const CHAT = `${VOR}(?:dieser|diesem|unser|unserem|der|im|this|our|the) (?:[\\p{L}]+[- ])?(?:chat|chat-?bot|bot|(?:chat-?)?assistent|(?:chat )?assistant)`;
+
+const HINWEISE = [
+  // Sie chatten/schreiben … mit einer KI
+  `${VOR}(?:Sie|du|ihr) (?:chatt|kommunizier|interagier|sprech|sprich|schreib|unterhalt|unterhält|rede)\\p{L}*${LUECKE}${MIT_KI}`,
+  `${VOR}(?:chatten|kommunizieren|interagieren|sprechen|unterhalten) Sie${LUECKE}${MIT_KI}`,
+  `${VOR}(?:hier|im (?:live-?)?chat) schreiben Sie${LUECKE}${MIT_KI}`,
+  `${VOR}(?:Sie|du|ihr) (?:chatten|chattest|chattet|interagieren|interagierst|kommunizieren|kommunizierst) (?:hier |gerade )?mit ${KI_ANGABE}`,
+  `${VOR}dass (?:Sie|du|ihr)${LUECKE}${MIT_KI} (?:chatt|kommunizier|interagier|sprech|sprich|schreib|unterhalt|rede)`,
+  `${VOR}(?:chatte|sprich|schreibe?|rede) mit ${ARTIKEL} ${ADJ}${KI_BOT}`,
+  `${VOR}frag(?:e|en Sie)? (?:unseren|den|diesen) ${ADJ}${KI_BOT}`,
+  // You are chatting with an AI
+  `${VOR}you(?: are|'re| will be) (?:\\p{L}+ ){0,2}(?:chatting|talking|speaking|interacting|communicating|conversing|messaging)${LUECKE}(?:${MIT_KI}|with ${KI_ANGABE})`,
+  `${VOR}(?:chat|talk|speak) (?:with|to) ${ARTIKEL} ${ADJ}${KI_BOT}`,
+  `${VOR}ask (?:our|the|this) ${ADJ}${KI_BOT}`,
+  // Der Chat selbst: „Unser Chat ist KI-gestützt“, „Im Chat antwortet eine KI“
+  `${CHAT} (?:wird|ist|nutzt|verwendet|basiert|läuft|arbeitet|antwortet|schreibt|hilft|unterstützt|berät|is|uses|runs|relies) ${BINDEWORT}${KI_ANGABE}`,
+  `${VOR}hier (?:antwortet|schreibt) ${BINDEWORT}${KI_ANGABE}`,
+  // Die Antworten
+  `${VOR}(?:(?:chat-?)?antworten|answers|responses|replies)(?: (?:im|in diesem|in unserem|in this|in the|in our|from this|from our) (?:live-?)?(?:chat-?bot|chat|assistenten|assistant|bot))? (?:werden|sind|stammen|kommen|are|come from) ${BINDEWORT}${KI_ANGABE}`,
+  `${KI}[- ](?:generierte|erzeugte|generated)n? (?:chat-?)?(?:antworten|answers|responses|replies)`,
+  // Der Assistent stellt sich vor
+  `${VOR}(?:ich bin|I am|I'm) (?:(?:eine?|Ihre?|deine?|der|die|an?|your|the) )?${ADJ}${KI_ANGABE}`,
+  `${VOR}(?:dies|das|this) (?:ist|is) (?:ein|an) ${ADJ}${KI_BOT}`,
+  `${VOR}(?:unsere|diese|our) ${ADJ}${KI_ANGABE} (?:beantwortet|antwortet|answers)`,
+  `${VOR}(?:unser|dieser|our|this) ${ADJ}${KI_BOT} (?:beantwortet|antwortet|answers|responds|(?:kann|can|may)\\b[^\\n]{0,30} (?:Fehler|irren|mistakes|errors))`,
+].map((muster) => new RegExp(muster, 'iu'));
+
+const KI_WORT = new RegExp(KI, 'iu');
+const VERNEINT = new RegExp(
+  `${VOR}(?:(?:nicht|nie|niemals|not|never) (?:(?!but |sondern )[\\p{L}-]+ ){0,3}|(?:keine?[nmrs]?|ohne|no|without) (?:\\p{L}+ )?)${KI}`, 'iu');
+
+/** true, wenn ein Satz im sichtbaren Text auf KI im Chat, im Assistenten oder im Gespräch hinweist. */
+export function hatKiChatHinweis(text) {
+  return normalisiereText(text).replace(/[’‘]/g, "'").split(/[.!?\n]+/)
+    .some((satz) => KI_WORT.test(satz) && !VERNEINT.test(satz) && HINWEISE.some((re) => re.test(satz)));
+}
+
+export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT_TITEL, grund);
+
+/** Wertet das Ergebnis von ladeSeite aus. */
+export function pruefeKiChat(seite) {
+  if (seite.fehler) return kiChatNichtPruefbar(seite.fehler);
+  const abfrage = seite.abfrage || (istAbfrageText(seite.titel, seite.text) ? 'Browser-Abfrage' : null);
+  if (abfrage) return kiChatNichtPruefbar(abfrageGrund(abfrage));
+
+  const dienste = erkenneChatDienste(seite);
+  if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');
+  if (hatKiChatHinweis(seite.textVoll ?? seite.text)) return ok(ID, BEREICH, 'KI-Hinweis im sichtbaren Text der Startseite gefunden');
+  return befund({
+    id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
+    titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
+    detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im sichtbaren Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
+    tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 der KI-VO.',
+  });
+}
