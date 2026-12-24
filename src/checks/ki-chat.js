@@ -169,11 +169,13 @@ const KI_WORT = new RegExp(KI, 'iu');
 // übliche Formel „nicht mit einem Menschen, sondern mit einer KI“.
 const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?|erlei)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
 const KEIN_MENSCH = new RegExp(
-  `(?<![\\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern|not (?:\\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but) (?=${MIT_KI})`, 'giu');
+  `(?<![\\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern|not (?:\\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but) (?=${MIT_KI}|${ARTIKEL} ${ADJ}${KI_ANGABE})`, 'giu');
 const ZITAT = /["„“”«»]/;
 // Satzzeichen in Abkürzungen und vor einem schließenden Anführungszeichen beenden keinen Satz. Sie werden
 // zum Trennen ersetzt und im Zitat wiederhergestellt.
 const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|e\. ?g|i\. ?e)\./giu;
+// „usw.“ kann einen Satz beenden: Es trennt nur nicht, wenn es klein weitergeht.
+const USW = /(?<![\p{L}\p{N}])(?:usw|etc)\.(?=,| \p{Ll})/gu;
 const VOR_ZITATENDE = /[.!?]{1,3}(?=["“”»'])/g;
 const ERSATZ = { '.': '\u2024', '!': '\ufe57', '?': '\ufe56' };
 const schuetze = (s) => s.replace(/[.!?]/g, (z) => ERSATZ[z]);
@@ -200,7 +202,9 @@ function auszug(satz, start, ende) {
  */
 export function findeKiAngabe(text) {
   const saetze = normalisiereText(text).replace(/[’‘]/g, "'")
-    .replace(ABKUERZUNG, schuetze).replace(VOR_ZITATENDE, schuetze).match(/[^.!?\n]+[.!?]*/g) || [];
+    .replace(ABKUERZUNG, schuetze).replace(USW, schuetze).replace(VOR_ZITATENDE, schuetze)
+    // Ein Zitat kann mehrere Sätze umfassen und davor oder danach zurückgenommen werden: Absatz ganz lassen.
+    .split('\n').flatMap((absatz) => (ZITAT.test(absatz) ? [absatz] : absatz.match(/[^.!?]+[.!?]*/g) || []));
   let unklar = null;
   for (const satz of saetze) {
     if (!KI_WORT.test(satz)) continue;

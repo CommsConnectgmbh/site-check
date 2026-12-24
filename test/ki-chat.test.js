@@ -134,6 +134,7 @@ test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnun
     'Sie chatten mit einer KI? Ja, unser Chat ist KI-gestützt.',
     'Sie chatten mit einer KI. Kein KI-System ist unfehlbar.', 'Unser Chat nutzt KI. Nicht jede Antwort stimmt.',
     'Sie schreiben hier nicht mit einem Menschen, sondern mit einer KI.', 'You are not talking to a real person but to an AI.',
+    'This chat uses AI: you are not talking to a human but an AI assistant.', 'You are not chatting with a person, but with our AI assistant.',
     'Sie schreiben hier nicht mit einem Menschen, sondern mit der KI.', 'Sie chatten nicht mit einem Menschen, sondern mit unserem virtuellen KI-Assistenten.',
     'Sie chatten mit einer KI, z. B. zu Fragen rund um Ihre Bestellung.',
   ]) assert.equal(findeKiAngabe(t)?.klar, true, t);
@@ -157,6 +158,9 @@ test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet si
     'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', "You are chatting with an AI, but it doesn't answer support requests.",
     'Sie chatten nicht mit einem Menschen, sondern mit einer KI, aber nicht im Support.',
     'Sie chatten nicht mit einem Menschen, sondern mit einem vorgefertigten Menü; „Sie chatten mit einer KI“ ist eine veraltete Angabe aus der Produktdemo.',
+    'Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
+    'Unser Chat nutzt KI für Fragen zu Versand, Rückgabe usw. ausschließlich in der Demo und niemals im Support.',
+    'Our chat uses AI for questions about shipping, returns etc. only in the demo and never in support.',
     'Der Hinweis „Sie chatten mit einer KI.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
     'Die Frage ‚Wer antwortet nachts?‘ ist schnell beantwortet: Sie chatten mit einer KI.',
     '‚Sie chatten mit einer KI?‘ fragen uns viele Besucher.', 'Der Hinweis „Sie chatten mit einer KI.“ ist veraltet.', 'The notice "You are chatting with an AI!" is outdated.',
@@ -176,7 +180,7 @@ test('KI-Chat: Die nicht eindeutige Stelle steht gekürzt im Befund', () => {
   assert.equal(findeKiAngabe('Start\nSie chatten mit einer KI, oder?\nEnde').satz, 'Sie chatten mit einer KI, oder?');
   const abk = 'Sie chatten mit einer KI, z. B. in der Produktdemo, aber nie im Kundendienst.';
   assert.equal(findeKiAngabe(abk).satz, abk);
-  const zitat = 'Der Hinweis „Sie chatten mit einer KI.“ gilt hier nicht.';
+  const zitat = 'Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.';
   assert.equal(findeKiAngabe(zitat).satz, zitat);
   const ganz = 'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.';
   assert.equal(findeKiAngabe(ganz).satz, ganz);
