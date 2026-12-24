@@ -148,27 +148,18 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     if (antwort?.fehler) return { fehler: antwort.fehler };
     await page.waitForTimeout(3500);
     const auslesen = async () => ({ einbindungen: await mitFrist(page.evaluate(sammleEinbindungen), 8000, BLOCKIERT), ...await mitFrist(page.evaluate(() => {
-      // Beschriftung eines Links oder Knopfs. Was in einem Eingabefeld steht, ist ein Inhalt und keine Beschriftung:
-      // Steckt ein Feld darin, zählt nur der Text außerhalb der Felder.
-      const FELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false" i]), [role="textbox"], [role="searchbox"], [role="combobox"]';
-      const beschriftung = (e) => {
-        if (e.matches('input[type="submit"], input[type="button"]')) return e.value;
-        if (e.matches(FELD)) return '';
-        if (!e.querySelector(FELD)) return e.innerText || e.textContent;
-        const lauf = document.createTreeWalker(e, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (
-          n.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : n.matches(`${FELD}, script, style`) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP));
-        let text = '';
-        while (lauf.nextNode()) text += lauf.currentNode.data;
-        return text;
-      };
-      const kurz = (e) => String(beschriftung(e) || '').trim().slice(0, 80);
-      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: kurz(a), href: a.href }));
-      const knoepfe = [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].slice(0, 500).map(kurz).filter(Boolean);
+      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
+      // Sichtbare Beschriftungen von Links und Knöpfen, einzeln: Im Seitentext verschmelzen Nachbarn ohne Leerzeichen.
+      // innerText dargestellter Elemente enthält weder Verstecktes noch Skript, Stil oder den Wert von Eingabefeldern.
+      // Der Wert eines Felds zählt nur bei <input type="submit"> und "button", dort ist er die Beschriftung.
+      const KNOPF = 'input[type="submit"], input[type="button"]';
+      const beschriftungen = [...document.querySelectorAll(`a[href], button, [role="button"]:not(input, textarea, select), ${KNOPF}`)].slice(0, 2500)
+        .filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => ((e.matches(KNOPF) ? e.value : e.innerText) || '').trim().slice(0, 80)).filter(Boolean);
       // textVoll: Ein KI-Hinweis steht oft erst am Ende langer Seiten (Fußzeile).
       // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
       const dargestellt = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
       const inhalt = document.body ? document.body.innerText.slice(0, 500_000) : '';
-      return { links, knoepfe, text: inhalt.slice(0, 20000), textVoll: dargestellt ? inhalt : '', html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
+      return { links, beschriftungen, text: inhalt.slice(0, 20000), textVoll: dargestellt ? inhalt : '', html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
     }), 8000, BLOCKIERT) });
     let daten;
     try {

@@ -20,15 +20,15 @@ test('Widerruf: Warenkorb-Link an Text oder Pfad erkannt', () => {
   }
 });
 
-test('Widerruf: typische Beschriftungen in Link oder Text', () => {
+test('Widerruf: typische Beschriftungen in Link, Knopf oder Text', () => {
   for (const t of ['Vertrag widerrufen', 'VERTRAG WIDERRUFEN', 'Vertrag hier widerrufen', 'Vertrag jetzt online widerrufen', 'Bestellung widerrufen', 'Kauf widerrufen', 'Widerruf erklären',
     'Widerruf einreichen', 'Online-Widerruf', 'Withdraw from contract here', 'Withdraw from the contract']) {
-    assert.equal(hatWiderrufsfunktion({ links: [link(t)], text: '' }), true, `Link ${t}`);
-    assert.equal(hatWiderrufsfunktion({ links: [], text: `Start\n${t}\nImpressum` }), true, `Text ${t}`);
+    assert.equal(hatWiderrufsfunktion({ beschriftungen: [t] }), true, `Beschriftung ${t}`);
+    assert.equal(hatWiderrufsfunktion({ text: `Start\n${t}\nImpressum` }), true, `Text ${t}`);
   }
   for (const t of ['Widerrufsbelehrung', 'Widerruf', 'Widerrufsrecht', 'Muster-Widerrufsformular', 'Sie können Ihre Einwilligung jederzeit widerrufen.', 'Cookie-Einwilligung hier widerrufen',
     'Vertrag kündigen', 'Withdraw consent', 'Unser Vertrag. Einwilligung widerrufen']) {
-    assert.equal(hatWiderrufsfunktion({ links: [link(t)], text: t }), false, t);
+    assert.equal(hatWiderrufsfunktion({ beschriftungen: [t], text: t }), false, t);
   }
 });
 
@@ -36,14 +36,14 @@ test('Widerruf: Ergebnisse mit festem Wortlaut, nie „ok“ bei gefundener Besc
   const kurz = (b) => [b.id, b.bereich, b.schwere, b.status, b.titel];
   assert.deepEqual(kurz(pruefeWiderruf(seite({ links: [link('Start')] }))), ['widerruf-funktion', 'recht', 'info', 'ok', 'Kein Warenkorblink auf der Startseite gefunden']);
   // Eine gefundene Beschriftung zählt auch ohne Warenkorb, zum Beispiel in einem Vertragsportal.
-  for (const extra of [{ text: 'Vertrag widerrufen' }, { links: [link('Vertrag widerrufen')] }, { knoepfe: ['Vertrag widerrufen'] }]) {
+  for (const extra of [{ text: 'Vertrag widerrufen' }, { beschriftungen: ['Vertrag widerrufen'] }]) {
     assert.equal(pruefeWiderruf(seite(extra)).status, 'nicht_pruefbar', JSON.stringify(extra));
   }
   const fehlt = pruefeWiderruf(seite({ links: [KORB, link('Widerrufsbelehrung')] }));
   assert.deepEqual(kurz(fehlt), ['widerruf-funktion', 'recht', 'info', 'hinweis', 'Warenkorb erkannt, keine Widerrufsfunktion auf der Startseite gefunden']);
-  assert.match(fehlt.detail, /kann anders beschriftet sein oder sich im Kundenkonto oder auf einer anderen Seite befinden/);
+  assert.match(fehlt.detail, /kann anders beschriftet sein oder sich in einem zugeklappten Menü, im Kundenkonto oder auf einer anderen Seite befinden/);
   assert.match(fehlt.tipp, /^Wenn Verbraucher .* ein Widerrufsrecht haben,.*§ 356a BGB\.$/);
-  const da = pruefeWiderruf(seite({ links: [KORB, link('Vertrag widerrufen')] }));
+  const da = pruefeWiderruf(seite({ links: [KORB], text: 'Vertrag widerrufen' }));
   assert.deepEqual(kurz(da), ['widerruf-funktion', 'recht', 'info', 'nicht_pruefbar', 'Mögliche Widerrufsfunktion auf der Startseite gefunden']);
   assert.match(da.detail, /kann nicht feststellen, ob die Funktion funktioniert und für Ihre Verträge gilt/);
 });
@@ -105,12 +105,13 @@ async function laufe(html) {
   } finally { await server.schliessen(); }
 }
 
-// Felder als Knopf sowie Felder in Knöpfen und Links, sichtbar und ausgeblendet.
-const FELDER = (wert) => ['', ' style="display:none"'].map((stil) => {
-  const felder = [`<textarea${stil}>${wert}</textarea>`, `<select${stil}><option>${wert}</option></select>`, `<div role="textbox"${stil}>${wert}</div>`].join('');
-  return `<textarea role="button"${stil}>${wert}</textarea><select role="button"${stil}><option>${wert}</option></select>
-    <div role="button">${felder}</div><a href="/feld">${felder}</a>`;
-}).join('');
+// Alles, was ein Besucher nicht als Beschriftung oder Text der Seite sieht.
+const UNSICHTBAR = (w) => {
+  const felder = ['password', 'hidden', 'text', 'search'].map((t) => `<input type="${t}" role="button" value="${w}">`).join('') + `<input role="button" value="${w}"><textarea role="button">${w}</textarea><textarea>${w}</textarea>`;
+  const versteckt = `<a href="/x">${w}</a><button>${w}</button><div role="button">${w}</div><input type="submit" value="${w}"><select role="button"><option>${w}</option></select><div contenteditable><a href="/y">${w}</a><b role="button">${w}</b></div><div role="textbox"><button>${w}</button></div>`;
+  return `${felder}<button>${felder}</button><a href="/z">${felder}<span style="display:none">${w}</span></a><button><script type="text/x">${w}</script><style>/* ${w} */</style></button>
+    <a href="/s"><style>/* ${w} */</style></a><div style="display:none">${versteckt}</div><div style="visibility:hidden">${versteckt}</div>`;
+};
 
 test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
   const faelle = [
@@ -121,39 +122,25 @@ test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
     ['<ol><li role="button" value="7"></li></ol><button></button><button>Vertrag widerrufen</button><p>klimaneutral</p>', [['nicht_pruefbar'], ['hinweis']]],
     // Feldinhalte sind keine Beschriftung.
     [['password', 'hidden', 'text'].map((t) => `<input type="${t}" role="button" value="Vertrag widerrufen">`).join('') + '<input role="button" value="Vertrag widerrufen"><a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
-    // Sichtbare Auswahlpunkte und Textbereiche gehören zum Text der Seite und zählen dort weiterhin, deshalb hier entfernt.
-    [FELDER('Vertrag widerrufen').replaceAll(/<select(?: role="button")?>.*?<\/select>|<div role="textbox">.*?<\/div>/g, '') + '<a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
+    // Unsichtbares und Feldinhalte zählen nicht, auch nicht verschachtelt.
+    [UNSICHTBAR('Vertrag widerrufen') + '<a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
     ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
   ];
   assert.deepEqual(await Promise.all(faelle.map(([html]) => laufe(`<body>${html}</body>`))), faelle.map(([, e]) => e));
 });
 
-test('ladeSeite: Knopf-Beschriftungen ohne Feldinhalte', async () => {
+test('ladeSeite: Beschriftung sichtbarer Knöpfe, ohne Feldinhalte, Verstecktes, Skript und Stil', async () => {
   const server = await starteServer((req, res) => {
     res.writeHead(200, kopf);
-    res.end(`<input type="password" role="button" value="geheim1"><input type="hidden" role="button" value="geheim2"><input type="text" role="button" value="geheim3"><input role="button" value="geheim4">
-      <input type="submit" value="Senden"><INPUT TYPE="BUTTON" VALUE="Los"><button value="geheim5">Weiter</button><div role="button">Mehr</div>`);
+    res.end(`<body>${UNSICHTBAR('geheim')}<svg><a href="/svg"><text>Logo</text></a></svg><input type="submit" value="Senden"><INPUT TYPE="BUTTON" VALUE="Los"><button value="geheim">Weiter</button><div role="button">Mehr</div><a href="/k">Kasse<input value="geheim"></a><a href="/m">Menü<span style="display:none">geheim</span></a></body>`);
   });
   try {
     const { abruf, chromePfad } = testOptionen(server);
-    const { knoepfe, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    const { beschriftungen, textVoll, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
     assert.equal(fehler, undefined);
-    assert.deepEqual(knoepfe, ['Senden', 'Los', 'Weiter', 'Mehr']);
-  } finally { await server.schliessen(); }
-});
-
-test('ladeSeite: Beschriftungen von Knöpfen und Links ohne Inhalte von Textfeldern und Auswahllisten', async () => {
-  const server = await starteServer((req, res) => {
-    res.writeHead(200, kopf);
-    res.end(`${FELDER('geheim')}<div role="button" contenteditable>geheim</div><button>Suche <span>starten</span><textarea>geheim</textarea><style>.geheim{}</style></button>
-      <button><span style="display:none">Menü</span></button><a href="/a">Zur <b>Kasse</b><select><option>geheim</option></select></a><a href="/b">Impressum</a>`);
-  });
-  try {
-    const { abruf, chromePfad } = testOptionen(server);
-    const { knoepfe, links, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
-    assert.equal(fehler, undefined);
-    assert.deepEqual(knoepfe.filter(Boolean), ['Suche starten', 'Menü']);
-    assert.deepEqual(links.map((l) => l.text), ['', '', 'Zur Kasse', 'Impressum']);
+    assert.deepEqual(beschriftungen, ['Senden', 'Los', 'Weiter', 'Mehr', 'Kasse', 'Menü']);
+    assert.match(textVoll, /Weiter/);
+    assert.doesNotMatch(textVoll, /geheim/);
   } finally { await server.schliessen(); }
 });
 

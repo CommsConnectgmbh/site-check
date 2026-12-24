@@ -34,8 +34,9 @@ const WIDERRUF_TEXT = new RegExp([
   'withdraw from (?:(?:the|this|your|my|a) )?contract',
 ].map((m) => `(?<![\\p{L}-])${m}(?!\\p{L})`).join('|'), 'iu');
 
-export function hatWiderrufsfunktion({ links = [], knoepfe = [], text = '' }) {
-  return [text, ...knoepfe, ...links.map((l) => l.text)].some((t) => WIDERRUF_TEXT.test(normalisiereText(t)));
+/** text: sichtbarer Text der Seite; beschriftungen: sichtbare Beschriftungen ihrer Links und Knöpfe. */
+export function hatWiderrufsfunktion({ beschriftungen = [], text = '' }) {
+  return [text, ...beschriftungen].some((t) => WIDERRUF_TEXT.test(normalisiereText(t)));
 }
 
 /** Wertet das Ergebnis von ladeSeite aus. */
@@ -43,7 +44,7 @@ export function pruefeWiderruf(seite) {
   const grund = seitenGrund(seite);
   if (grund) return nichtPruefbar(WIDERRUF, BEREICH, 'Widerrufsfunktion', grund);
   const tipp = 'Wenn Verbraucher über Ihre Website Verträge schließen und ein Widerrufsrecht haben, muss die Widerrufsfunktion während der gesamten Widerrufsfrist ständig verfügbar, hervorgehoben platziert und leicht zugänglich sein. Beschriften Sie die Funktion gut lesbar mit „Vertrag widerrufen“ oder einer gleichbedeutenden eindeutigen Formulierung. Zur Orientierung dient § 356a BGB.';
-  if (hatWiderrufsfunktion({ links: seite.links, knoepfe: seite.knoepfe, text: seite.textVoll ?? seite.text })) {
+  if (hatWiderrufsfunktion({ beschriftungen: seite.beschriftungen, text: seite.textVoll ?? seite.text })) {
     return befund({
       id: WIDERRUF, bereich: BEREICH, status: 'nicht_pruefbar', tipp,
       titel: 'Mögliche Widerrufsfunktion auf der Startseite gefunden',
@@ -54,7 +55,7 @@ export function pruefeWiderruf(seite) {
   return befund({
     id: WIDERRUF, bereich: BEREICH, status: 'hinweis', tipp,
     titel: 'Warenkorb erkannt, keine Widerrufsfunktion auf der Startseite gefunden',
-    detail: 'Auf Ihrer Startseite wurde ein Warenkorblink gefunden. Der Check hat dort keine typische Beschriftung für eine Widerrufsfunktion gefunden. Die Funktion kann anders beschriftet sein oder sich im Kundenkonto oder auf einer anderen Seite befinden.',
+    detail: 'Auf Ihrer Startseite wurde ein Warenkorblink gefunden. Der Check hat dort im sichtbaren Text keine typische Beschriftung für eine Widerrufsfunktion gefunden. Die Funktion kann anders beschriftet sein oder sich in einem zugeklappten Menü, im Kundenkonto oder auf einer anderen Seite befinden.',
   });
 }
 
