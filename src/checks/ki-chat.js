@@ -119,7 +119,7 @@ export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = 
 // Gesucht wird eine Aussage über den Chat, den Assistenten oder das Gespräch selbst. „KI“
 // allein und Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) zählen nicht. Ob eine Stelle
 // verneint, zitiert oder auf eine Demo bezogen ist, lässt sich an Wörtern nicht sicher ablesen. Deshalb
-// gibt es dafür nie „ok“: Der Check zeigt die Stelle, das Urteil trifft der Leser.
+// gibt es dafür nie „ok“: Der Check meldet nur, dass es eine solche Stelle gibt, das Urteil trifft der Leser.
 const VOR = '(?<![\\p{L}\\p{N}-])';
 const KI = `${VOR}(?:KI|AI|künstliche[nr]? Intelligenz|artificial intelligence)`;
 const BOT = '(?:system|assistent(?:en|in)?|assistant|chat-?bot|chat|bot|agent(?:en)?|(?:sprach)?modell|model|tool)';
@@ -163,44 +163,14 @@ const HINWEISE = [
 ].map((muster) => new RegExp(muster, 'iu'));
 
 const KI_WORT = new RegExp(KI, 'iu');
-// Die Stelle erscheint im Bericht. Text der Seite kann versehentlich veröffentlichte Zugangsdaten enthalten,
-// deshalb werden nur Wörter aus dieser festen Liste gezeigt. Alles andere wird zu „…“.
-const ZEIGBAR = new Set(`
-  sie du ihr ich wir uns ihnen dir dich euch you i we i'm you're bin ist sind wird werden are is am will be dass hier gerade im in our the this
-  chatten chattest chattet chatte chatting kommunizieren kommunizierst kommuniziert communicating interagieren interagierst interagiert interacting
-  sprechen sprichst sprecht sprich speaking speak talking talk schreiben schreibst schreibt schreibe schreib messaging conversing
-  unterhalten unterhältst unterhaltet rede reden redest redet frage fragen frag ask antwortet antworten beantwortet beantworten answers responses replies responds
-  nutzt verwendet basiert läuft arbeitet hilft unterstützt berät uses runs relies stammen kommen come
-  mit with to by from on auf von durch mithilfe an a ein eine einen einer einem eines unser unsere unserer unserem unseren unseres dein deine ihre
-  dieser diesem diesen diese dies das der die den dem your
-  virtuelle virtuellen virtueller virtuellem digitale digitalen digitaler digitalem automatische automatischen automatisierte automatisierten
-  intelligente intelligenten generative generativen virtual digital automated friendly
-  ki ai künstliche künstlichen künstlicher intelligenz artificial intelligence gestützt gestützte gestützten gestützter gestütztes
-  basierte basierten basierter generiert generierte generierten betrieben betriebene betriebenen powered based driven generated erzeugte erzeugten
-  system assistent assistenten assistentin assistant chatbot chat live bot agent agenten sprachmodell modell model tool
-  vollständig teilweise automatisch operated run provided written built fully partly automatically kann can may fehler irren mistakes errors
-  nicht nie niemals kein keine keiner keinem not never no sondern but menschen human person being real
-`.trim().split(/\s+/));
 
-/** Die Fundstelle, auf bekannte ganze Wörter reduziert: „… Sie chatten … mit einer KI …“ */
-function zeigbar(treffer) {
-  const woerter = treffer.split(' ').map((w) => {
-    const kern = w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
-    return kern && kern.split('-').every((teil) => ZEIGBAR.has(teil.toLowerCase())) ? kern : '…';
-  });
-  return ['…', ...woerter, '…'].filter((w, i, alle) => w !== '…' || alle[i - 1] !== '…').join(' ');
-}
-
-/** Erste Stelle im sichtbaren Text, die ein KI-Hinweis zum Chat sein kann, sonst null. */
-export function findeKiAngabe(text) {
-  for (const absatz of normalisiereText(text).replace(/[’‘]/g, "'").split('\n')) {
-    if (!KI_WORT.test(absatz)) continue;
-    for (const re of HINWEISE) {
-      const m = re.exec(absatz);
-      if (m) return zeigbar(m[0]);
-    }
-  }
-  return null;
+/**
+ * Steht im sichtbaren Text eine Stelle, die ein KI-Hinweis zum Chat sein kann? Bewusst nur ja oder nein:
+ * Text der Seite kann versehentlich veröffentlichte Zugangsdaten enthalten und gehört deshalb nicht in den Bericht.
+ */
+export function hatKiAngabe(text) {
+  return normalisiereText(text).replace(/[’‘]/g, "'").split('\n')
+    .some((absatz) => KI_WORT.test(absatz) && HINWEISE.some((re) => re.test(absatz)));
 }
 
 export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT_TITEL, grund);
@@ -214,12 +184,11 @@ export function pruefeKiChat(seite) {
   const dienste = erkenneChatDienste(seite);
   if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');
   const tipp = 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.';
-  const stelle = findeKiAngabe(seite.textVoll ?? seite.text);
-  if (stelle) {
+  if (hatKiAngabe(seite.textVoll ?? seite.text)) {
     return befund({
       id: ID, bereich: BEREICH, schwere: 'info', status: 'nicht_pruefbar', tipp,
       titel: 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden',
-      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und die Stelle „${stelle}“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`,
+      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und im sichtbaren Text eine Stelle gefunden, die ein KI-Hinweis zum Chat sein kann. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`,
     });
   }
   return befund({

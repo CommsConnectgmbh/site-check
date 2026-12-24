@@ -20,16 +20,3 @@ export function maskiere(wert) {
   if (s.length <= 8) return '•'.repeat(s.length);
   return `${s.slice(0, 6)}…(${s.length} Zeichen)`;
 }
-
-const ZEICHEN = { ok: '✓', problem: '✗', hinweis: '!', nicht_pruefbar: '?' };
-
-// Steuerzeichen, Zeilentrenner und Schreibrichtungszeichen aus dem Text der geprüften Seite
-const einzeilig = (s) => String(s).replace(/[\p{Cc}\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ');
-
-/** Zeilen eines Befunds im lesbaren Bericht der Kommandozeile. */
-export function befundZeilen(b) {
-  const schwere = b.status === 'problem' ? ` [${b.schwere}]` : '';
-  const zeilen = [`${ZEICHEN[b.status]} ${b.titel}${schwere}${b.detail ? ` – ${b.detail}` : ''}`];
-  if (b.tipp && b.status !== 'ok') zeilen.push(`    → ${b.tipp}`);
-  return zeilen.map(einzeilig);
-}
