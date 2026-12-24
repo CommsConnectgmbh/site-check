@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { erkenneChatDienste, hatKiChatHinweis, pruefeKiChat } from '../src/checks/ki-chat.js';
+import { erkenneChatDienste, findeKiAngabe, pruefeKiChat } from '../src/checks/ki-chat.js';
 import { attribute, erkenneWordPress } from '../src/checks/wordpress.js';
 import { pruefe, punkte } from '../src/pruefen.js';
 import { starteServer, testOptionen } from './hilfen.js';
@@ -87,7 +87,7 @@ test('KI-Chat: Hinweise auf KI im Chat (de/en)', () => {
     'You are not chatting with a human but with an AI.',
     'Sie sprechen mit Mila, unserer KI-Assistentin.', 'Im Chat unterstützt Sie ein KI-Assistent.',
     'Unsere KI beantwortet Ihre Fragen im Chat.', 'Dies ist ein KI-Chatbot.', 'This is an AI chatbot.',
-  ]) assert.equal(hatKiChatHinweis(`Start\n${t}\nKontakt`), true, t);
+  ]) assert.equal(findeKiAngabe(`Start\n${t}\nKontakt`)?.klar, true, t);
 });
 
 test('KI-Chat: Werbung mit KI, Verneinungen und getrennte Fundstellen sind kein Hinweis', () => {
@@ -101,7 +101,7 @@ test('KI-Chat: Werbung mit KI, Verneinungen und getrennte Fundstellen sind kein 
     'Talk to our AI experts.', 'You are talking to an AI consultant.', 'AI consulting', 'We build AI chatbots for companies.',
     'You are not chatting with an AI.', 'This chat is not powered by AI.', 'Our chat works without AI.',
     'Unser Mais-Assistent hilft.', 'Kiel: Sie chatten mit einer Kieler Beraterin.',
-  ]) assert.equal(hatKiChatHinweis(t), false, t);
+  ]) assert.notEqual(findeKiAngabe(t)?.klar, true, t);
 });
 
 test('KI-Chat: ungenutzte Vorlagen und noscript zählen nicht, zurückgehaltene Skripte daneben schon', () => {
@@ -128,49 +128,46 @@ test('KI-Chat: nur Skript- und Rahmen-Anfragen zählen', () => {
   assert.deepEqual(erkenneChatDienste(seite({ anfragen: [anfrage('https://www.chatbase.co/chatbot-iframe/abc', 'document')] })), ['Chatbase']);
 });
 
-test('KI-Chat: Fragen sind kein Hinweis, eine Aussage danach schon', () => {
+test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnungen', () => {
   for (const t of [
-    'Sie chatten mit einer KI? Nein, hier antwortet ein Mensch.', 'Sie chatten mit einer KI?', 'Sie chatten mit einer KI ?!',
-    'You are chatting with an AI? No, a person replies.',
-  ]) assert.equal(hatKiChatHinweis(t), false, t);
-  assert.equal(hatKiChatHinweis('Wer antwortet mir? Sie chatten mit einer KI.'), true);
-});
-
-test('KI-Chat: Eine Anschlussfrage entwertet die Aussage davor nicht', () => {
-  for (const t of [
-    'Sie chatten mit einer KI – möchten Sie fortfahren?', 'Sie chatten mit einer KI - wie können wir helfen?',
-    'Sie chatten mit einer KI: Was möchten Sie wissen?', 'Sie chatten mit einer KI, möchten Sie fortfahren?',
-    'You are chatting with an AI, how can we help?', 'You are chatting with an AI — would you like to continue?',
-    'Hallo, Sie chatten mit einer KI – wie kann ich helfen?', 'Hinweis: Unser Chat ist KI-gestützt – haben Sie Fragen?',
-    'Chat with our AI assistant – how can we help?', 'Ich bin ein KI-Assistent, wie kann ich helfen?',
-  ]) assert.equal(hatKiChatHinweis(t), true, t);
-  for (const t of [
-    'Sie chatten mit einer KI, oder?', 'Sie chatten mit einer KI – richtig?', 'Sie chatten mit einer KI, wenn niemand da ist?',
-    'Frage: Sie chatten mit einer KI?', 'You are chatting with an AI, right?',
-    'Sie chatten mit einer KI – oder etwa nicht?', 'Sie chatten mit einer KI – stimmt das so?',
-    'Chatten Sie mit einer KI – was ist besser?', 'Warum chatten Sie mit einer KI – was bringt das?',
-    'Sie chatten mit einer KI – ist das wirklich so?', 'Sie chatten mit einer KI – woher wissen Sie das?',
-    'Sie chatten mit einer KI: Was bedeutet das?', 'You are chatting with an AI — is that true?',
-    'Is it safe to chat with an AI assistant — what happens to my data?', 'Can I talk to an AI agent - how does it work?',
-    'Ist es sicher, wenn Sie mit einer KI chatten – was passiert mit den Daten?', 'Datenschutz: Is it safe to chat with an AI assistant — what happens?',
-    'Lieber mit Menschen sprechen oder chatte mit einem KI-Assistenten – was passt besser?',
-  ]) assert.equal(hatKiChatHinweis(t), false, t);
-});
-
-test('KI-Chat: Eine Verneinung zählt nur, wenn sie die Aussage über den Chat betrifft', () => {
-  for (const t of [
+    'Wer antwortet mir? Sie chatten mit einer KI.', 'Sie chatten mit einer KI. Möchten Sie fortfahren?',
+    'Sie chatten mit einer KI? Ja, unser Chat ist KI-gestützt.',
     'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', 'Kein KI-System ist unfehlbar, Sie chatten mit einer KI.',
     'You are chatting with an AI, and no AI is perfect.', 'Unser Chat nutzt KI, nicht jede Antwort stimmt.',
-    'Unser Chat nutzt KI nicht nur nachts.', 'Unser Chat nutzt KI nicht ausschließlich für Standardfragen.',
-    'Unser Chat nutzt KI nicht nur nachts, sondern auch am Tag.', 'Unser Chat nutzt KI nicht immer fehlerfrei.', 'Unser Chat nutzt KI nicht für alle Fragen.',
-  ]) assert.equal(hatKiChatHinweis(t), true, t);
+  ]) assert.equal(findeKiAngabe(t)?.klar, true, t);
+});
+
+test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet sie als nicht eindeutig', () => {
   for (const t of [
-    'Sie chatten bei uns nie mit einer KI, denn kein KI-System ist unfehlbar.', 'Never chat with our AI assistant.',
-    'Unser Chat nutzt KI nicht.', 'Unser Chat verwendet KI niemals.', 'Unser Chat nutzt KI nicht, hier schreiben Menschen.',
-    'Unser Chat nutzt KI nicht mehr.', 'Unser Chat nutzt KI nicht für Antworten.', 'Unser Chat nutzt KI nicht im Kundengespräch.',
+    'Sie chatten mit einer KI? Nein, hier antwortet ein Mensch.', 'Sie chatten mit einer KI?', 'Sie chatten mit einer KI ?!',
+    'You are chatting with an AI? No, a person replies.', 'Sie chatten mit einer KI, oder?',
+    'Sie chatten mit einer KI – möchten Sie fortfahren?', 'Sie chatten mit einer KI – ist das wirklich so?',
+    'Sie chatten mit einer KI – möchten Sie das wirklich? Bei uns antworten Menschen.',
+    'Is it safe to chat with an AI assistant — what happens to my data?',
+    'Unser Chat nutzt KI nicht.', 'Unser Chat verwendet KI niemals.', 'Unser Chat nutzt KI nicht nur nachts.',
+    'Unser Chat nutzt KI nicht ausschließlich für Standardfragen.',
     'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.',
-    'Unser Chat nutzt KI nicht nur ungern, sondern gar nicht.', 'Unser Chat nutzt KI nicht nur selten, sondern nie.',
-  ]) assert.equal(hatKiChatHinweis(t), false, t);
+    'Unser Chat nutzt KI nicht überall, sondern nur in der Testumgebung. Im Live-Chat antworten unsere Mitarbeiter.',
+    'Unser Chat nutzt KI nicht nur für häufige Fragen, sondern hilft auch, wenn Sie gar nicht wissen, wo Sie anfangen sollen.',
+    'Sie chatten bei uns nie mit einer KI, denn kein KI-System ist unfehlbar.', 'Never chat with our AI assistant.',
+    'Sie chatten nicht mit einer KI, sondern mit unserem Team.', 'You are not chatting with an AI.',
+  ]) assert.equal(findeKiAngabe(t)?.klar, false, t);
+  // Ohne Aussage über den Chat bleibt es bei „nichts gefunden“.
+  for (const t of ['', 'Wir bieten KI-Beratung.', 'Unser Chat ist ohne KI.', 'Brauchen Sie KI?']) assert.equal(findeKiAngabe(t), null, t);
+});
+
+test('KI-Chat: Die nicht eindeutige Stelle steht gekürzt im Befund', () => {
+  assert.equal(findeKiAngabe('Start\nSie chatten mit einer KI, oder?\nEnde').satz, 'Sie chatten mit einer KI, oder?');
+  const { satz } = findeKiAngabe(`${'Menü '.repeat(500)}Sie chatten mit einer KI ${'Fuß '.repeat(500)}?`);
+  assert.match(satz, /^… .*Sie chatten mit einer KI .* …$/);
+  assert.ok(satz.length <= 220, String(satz.length));
+  const b = pruefeKiChat({ ...seite({ skripte: [INTERCOM] }), text: 'Unser Chat nutzt KI nicht.' });
+  assert.deepEqual(b, {
+    id: 'ki-chat-hinweis', bereich: 'recht', schwere: 'info', status: 'hinweis',
+    titel: 'Chat-Dienst erkannt, KI-Angabe auf der Startseite nicht eindeutig',
+    detail: 'Der Check hat auf Ihrer Startseite Intercom erkannt und den Satz „Unser Chat nutzt KI nicht.“ gefunden. Er kann die Frage oder Verneinung nicht sicher deuten. Er kann auch nicht erkennen, ob eine KI oder ein Mensch antwortet.',
+    tipp: 'Prüfen Sie die Stelle auf Ihrer Startseite. Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats mit einer eindeutigen Aussage darauf hin (Art. 50 Abs. 1 und 5 der KI-VO).',
+  });
 });
 
 /** Führt fn aus und verlangt, dass der Event-Loop dafür höchstens grenzeMs steht. */
@@ -209,14 +206,14 @@ test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
   ]) {
     // Mit KI-Wort am Ende, damit auch die eigentlichen Muster laufen und nicht nur der Vorfilter.
     const text = `${teil.repeat(500_000 / teil.length)}ende KI-x`;
-    zuegig(teil, () => assert.equal(hatKiChatHinweis(text), false, teil), 3000);
+    zuegig(teil, () => assert.notEqual(findeKiAngabe(text)?.klar, true, teil), 3000);
   }
   for (const teil of [', wie ', ' - a b', ': a b', ', was a b c', ' -', 'a ', ', ']) {
     const text = `KI-x ${teil.repeat(500_000 / teil.length)}?`;
-    zuegig(teil, () => assert.equal(hatKiChatHinweis(text), false, teil), 3000);
+    zuegig(teil, () => assert.notEqual(findeKiAngabe(text)?.klar, true, teil), 3000);
   }
   const liste = `KI-x ${'Ersatzfilter - Modell 10000 '.repeat(18_000)}– Fragen zur Verfügbarkeit?`;
-  zuegig('Produktliste', () => assert.equal(hatKiChatHinweis(liste), false), 3000);
+  zuegig('Produktliste', () => assert.equal(findeKiAngabe(liste), null), 3000);
 });
 
 test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {

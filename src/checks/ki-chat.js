@@ -121,8 +121,8 @@ export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = 
 
 // --- KI-Hinweis ---------------------------------------------------------------------------
 // Gesucht wird eine Aussage über den Chat, den Assistenten oder das Gespräch selbst. „KI“
-// allein, Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) und Verneinungen zählen
-// nicht. Im Zweifel lieber kein Treffer: Der Hinweis dazu ist ohne Einfluss auf den Punktwert.
+// allein und Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) zählen nicht. Im Zweifel
+// lieber kein klarer Treffer: Der Hinweis dazu ist ohne Einfluss auf den Punktwert.
 const VOR = '(?<![\\p{L}\\p{N}-])';
 const KI = `${VOR}(?:KI|AI|künstliche[nr]? Intelligenz|artificial intelligence)`;
 const BOT = '(?:system|assistent(?:en|in)?|assistant|chat-?bot|chat|bot|agent(?:en)?|(?:sprach)?modell|model|tool)';
@@ -168,53 +168,46 @@ const KI_WORT = new RegExp(KI, 'iu');
 const VERNEINT = new RegExp(
   `${VOR}(?:(?:nicht|nie|niemals|not|never) (?:(?!but |sondern )[\\p{L}-]+ ){0,3}|(?:keine?[nmrs]?|ohne|no|without) (?:\\p{L}+ )?)${KI}`, 'iu');
 
-// „Unser Chat nutzt KI nicht“, aber nicht „… nicht nur nachts“ oder „… nicht ausschließlich für …“:
-// Diese Wörter schränken nur ein. Alles andere nach „nicht“ gilt im Zweifel als Verneinung.
-const DANACH_VERNEINT = /^ (?:nicht|nie|niemals)(?![\p{L}-])(?! (?:nur|mit|ausschließlich|alleine?|immer|überall|ständig|durchgehend|(?:für|bei|in) (?:alle|jede)[mnrs]?)(?![\p{L}-]))/iu;
-// „… nicht nur selten, sondern gar nicht“ hebt die Einschränkung wieder auf.
-const DOCH_VERNEINT = /[ ](?:(?:gar|überhaupt) nicht|sondern (?:[\p{L}-]+ ){0,6}(?:nicht|nie|niemals))(?![\p{L}-])(?! nur )/iu;
+const DANACH_VERNEINT = /^ (?:nicht|nie|niemals)(?![\p{L}-])/iu;
 const DAVOR = 80;
 
-/** Verneint ist eine Aussage nur durch Wörter in ihr selbst oder im selben Satzteil direkt daneben. */
+/** Eine Verneinung steht in der Aussage selbst oder im selben Satzteil direkt daneben. */
 function istVerneint(satz, start, ende) {
   const davor = satz.slice(Math.max(0, start - DAVOR), start).split(/[,;:–—()]/).at(-1);
-  return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 40))
-    || (/^ (?:nicht|nie|niemals) /iu.test(satz.slice(ende, ende + 10)) && DOCH_VERNEINT.test(satz.slice(ende, ende + 200)));
+  return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 20));
 }
 
-// Anschlussfrage: „… mit einer KI – möchten Sie fortfahren?“. Nur übliche Servicefragen trennen die
-// Aussage davor ab. Jede andere Frage („…, oder?“, „… – ist das so?“) macht den ganzen Satz zur Frage.
-const SERVICEFRAGE = `(?:${[
-  '(?:möchten|wollen|haben|brauchen) Sie', '(?:möchtest|willst|hast|brauchst) du',
-  '(?:wie|was|womit|wobei|wo) (?:kann|können|darf|dürfen) (?:ich|wir)',
-  '(?:was|womit) (?:möchten|wollen|brauchen|suchen) Sie', '(?:was|womit) (?:möchtest|willst|brauchst|suchst) du',
-  '(?:how|what) (?:can|may) (?:I|we)', 'what (?:would|do) you (?:like|want|need)', 'would you like', 'do you (?:have|want|need)', '(?:can|may) (?:I|we) help',
-].join('|')})(?![\\p{L}-])`;
-const TRENNER = new RegExp(`(?:[;:–—]| -|,) ?(?=${SERVICEFRAGE})`, 'giu');
-// „Chatten Sie mit einer KI – was ist besser?“, „Is it safe …“: Schon der erste Teil fragt.
-const FRAGT_SELBST = /^[^\p{L}]*(?:(?:wer|wie|was|wo|wann|warum|wieso|weshalb|womit|ob|ist|sind|kann|darf|who|how|what|why|when|where|if|is|are|do|does|can|should) |\p{L}+ (?:Sie|du|ihr|ich|wir|you|I|we) )/iu;
+const UMFELD = 60;
+const MAX_STELLE = 90;
 
-/** Bei einer Frage der Teil vor der Anschlussfrage, sonst ''. */
-function aussageVorFrage(satz) {
-  const trenner = [...satz.matchAll(TRENNER)].at(-1);
-  return !trenner || FRAGT_SELBST.test(satz) ? '' : satz.slice(0, trenner.index);
+/** Die Fundstelle mit etwas Umfeld, damit auch ein sehr langer „Satz“ (Menüs ohne Punkt) lesbar bleibt. */
+function auszug(satz, start, ende) {
+  const von = start > UMFELD ? satz.indexOf(' ', start - UMFELD) + 1 : 0;
+  const grenze = Math.min(ende, start + MAX_STELLE) + UMFELD;
+  const bis = grenze < satz.length ? satz.lastIndexOf(' ', grenze) : satz.length;
+  return `${von ? '… ' : ''}${satz.slice(von, bis).trim()}${bis < satz.length ? ' …' : ''}`;
 }
 
-/** true, wenn vor der Stelle kein Wort desselben Satzteils steht. */
-const amSatzteilanfang = (satz, index) => !/[\p{L}\p{N}]/u.test(satz.slice(Math.max(0, index - 3), index).trimEnd().slice(-1));
-
-function sagtKi(satz) {
-  const frage = /\?[.!?]*$/.test(satz);
-  const aussage = frage ? aussageVorFrage(satz) : satz;
-  return KI_WORT.test(aussage) && HINWEISE.some((re) => [...aussage.matchAll(re)].some((m) =>
-    (!frage || amSatzteilanfang(aussage, m.index)) && !istVerneint(aussage, m.index, m.index + m[0].length)));
-}
-
-/** true, wenn eine Aussage im sichtbaren Text auf KI im Chat, im Assistenten oder im Gespräch hinweist. */
-export function hatKiChatHinweis(text) {
-  // Satzzeichen bleiben am Satz: Eine Frage („Sie chatten mit einer KI?“) ist keine Aussage.
+/**
+ * Sucht im sichtbaren Text eine Aussage über KI im Chat, im Assistenten oder im Gespräch.
+ * null = nichts gefunden, klar = Aussage. Steht sie in einer Frage oder neben einer Verneinung, ist sie
+ * nicht klar: Was gemeint ist, lässt sich an Wörtern nicht sicher ablesen, das entscheidet der Leser.
+ */
+export function findeKiAngabe(text) {
   const saetze = normalisiereText(text).replace(/[’‘]/g, "'").match(/[^.!?\n]+[.!?]*/g) || [];
-  return saetze.some(sagtKi);
+  let unklar = null;
+  for (const satz of saetze) {
+    if (!KI_WORT.test(satz)) continue;
+    const frage = /\?[.!?]*$/.test(satz);
+    for (const re of HINWEISE) {
+      for (const m of satz.matchAll(re)) {
+        const ende = m.index + m[0].length;
+        if (!frage && !istVerneint(satz, m.index, ende)) return { klar: true, satz: auszug(satz, m.index, ende) };
+        unklar ??= { klar: false, satz: auszug(satz, m.index, ende) };
+      }
+    }
+  }
+  return unklar;
 }
 
 export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT_TITEL, grund);
@@ -227,7 +220,16 @@ export function pruefeKiChat(seite) {
 
   const dienste = erkenneChatDienste(seite);
   if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');
-  if (hatKiChatHinweis(seite.textVoll ?? seite.text)) return ok(ID, BEREICH, 'KI-Hinweis im sichtbaren Text der Startseite gefunden');
+  const angabe = findeKiAngabe(seite.textVoll ?? seite.text);
+  if (angabe?.klar) return ok(ID, BEREICH, 'KI-Hinweis im sichtbaren Text der Startseite gefunden');
+  if (angabe) {
+    return befund({
+      id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
+      titel: 'Chat-Dienst erkannt, KI-Angabe auf der Startseite nicht eindeutig',
+      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und den Satz „${angabe.satz}“ gefunden. Er kann die Frage oder Verneinung nicht sicher deuten. Er kann auch nicht erkennen, ob eine KI oder ein Mensch antwortet.`,
+      tipp: 'Prüfen Sie die Stelle auf Ihrer Startseite. Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats mit einer eindeutigen Aussage darauf hin (Art. 50 Abs. 1 und 5 der KI-VO).',
+    });
+  }
   return befund({
     id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
