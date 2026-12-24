@@ -134,6 +134,7 @@ test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnun
     'Sie chatten mit einer KI? Ja, unser Chat ist KI-gestützt.',
     'Sie chatten mit einer KI. Kein KI-System ist unfehlbar.', 'Unser Chat nutzt KI. Nicht jede Antwort stimmt.',
     'Sie schreiben hier nicht mit einem Menschen, sondern mit einer KI.', 'You are not talking to a real person but to an AI.',
+    'You are not talking to a human but an AI assistant.', 'You are not chatting with a real person, but our AI assistant.',
     'This chat uses AI: you are not talking to a human but an AI assistant.', 'You are not chatting with a person, but with our AI assistant.',
     'Sie schreiben hier nicht mit einem Menschen, sondern mit der KI.', 'Sie chatten nicht mit einem Menschen, sondern mit unserem virtuellen KI-Assistenten.',
     'Sie chatten mit einer KI, z. B. zu Fragen rund um Ihre Bestellung.',
@@ -182,6 +183,8 @@ test('KI-Chat: Die nicht eindeutige Stelle steht gekürzt im Befund', () => {
   assert.equal(findeKiAngabe(abk).satz, abk);
   const zitat = 'Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.';
   assert.equal(findeKiAngabe(zitat).satz, zitat);
+  const klammer = 'Our chat uses AI (for shipping, returns, etc.) in the demo only.';
+  assert.equal(findeKiAngabe(klammer).satz, klammer);
   const ganz = 'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.';
   assert.equal(findeKiAngabe(ganz).satz, ganz);
   const { satz } = findeKiAngabe(`${'Menü '.repeat(500)}Sie chatten mit einer KI ${'Fuß '.repeat(500)}?`);
@@ -255,8 +258,8 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
   });
   const gefunden = pruefeKiChat({ ...mit, text: 'Sie chatten mit einer KI.' });
   assert.equal(gefunden.status, 'ok');
-  assert.equal(gefunden.titel, 'KI-Hinweis im sichtbaren Text der Startseite gefunden');
-  assert.equal(gefunden.detail, 'Auf Ihrer Startseite hat der Check Intercom, Crisp erkannt und im sichtbaren Text den Hinweis „Sie chatten mit einer KI.“ gefunden. Der Check kann nicht beurteilen, ob die Angabe auf diesen Chat zutrifft.');
+  assert.equal(gefunden.titel, 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden');
+  assert.equal(gefunden.detail, 'Der Check hat auf Ihrer Startseite Intercom, Crisp erkannt und die Stelle „Sie chatten mit einer KI.“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.');
   // Ein Hinweis, der nur im Quelltext steht, ist für Besucher nicht sichtbar.
   assert.equal(pruefeKiChat({ ...mit, html: '<p hidden>Sie chatten mit einer KI.</p>' }).status, 'hinweis');
 });
@@ -310,7 +313,7 @@ test('KI-Chat in pruefe(): Dienst ohne und mit Hinweis am Ende einer langen Seit
   assert.equal(punkte(ohne.e.befunde), punkte(ohne.e.befunde.filter((x) => x.id !== 'ki-chat-hinweis')));
 
   const mit = await laufe(`<body>${lader}${FUELLTEXT}<footer>Sie chatten mit einer <b>KI</b>.</footer>`);
-  assert.deepEqual(mit.b.map((x) => x.titel), ['KI-Hinweis im sichtbaren Text der Startseite gefunden']);
+  assert.deepEqual(mit.b.map((x) => x.titel), ['Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden']);
 });
 
 test('KI-Chat in pruefe(): ohne Dienst ok, ohne Browser nicht prüfbar', async () => {

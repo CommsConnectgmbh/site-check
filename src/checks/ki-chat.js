@@ -149,6 +149,7 @@ const HINWEISE = [
   `${VOR}frag(?:e|en Sie)? (?:unseren|den|diesen) ${ADJ}${KI_BOT}`,
   // You are chatting with an AI
   `${VOR}you(?: are|'re| will be) (?:\\p{L}+ ){0,2}(?:chatting|talking|speaking|interacting|communicating|conversing|messaging)${LUECKE}(?:${MIT_KI}|with ${KI_ANGABE})`,
+  `${VOR}you(?: are|'re) not (?:chatting|talking|speaking) (?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but ${ARTIKEL} ${ADJ}${KI_ANGABE}`,
   `${VOR}(?:chat|talk|speak) (?:with|to) ${ARTIKEL} ${ADJ}${KI_BOT}`,
   `${VOR}ask (?:our|the|this) ${ADJ}${KI_BOT}`,
   // Der Chat selbst: „Unser Chat ist KI-gestützt“, „Im Chat antwortet eine KI“
@@ -175,7 +176,7 @@ const ZITAT = /["„“”«»]/;
 // zum Trennen ersetzt und im Zitat wiederhergestellt.
 const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|e\. ?g|i\. ?e)\./giu;
 // „usw.“ kann einen Satz beenden: Es trennt nur nicht, wenn es klein weitergeht.
-const USW = /(?<![\p{L}\p{N}])(?:usw|etc)\.(?=,| \p{Ll})/gu;
+const USW = /(?<![\p{L}\p{N}])(?:usw|etc)\.(?=[,;)]| \p{Ll})/gu;
 const VOR_ZITATENDE = /[.!?]{1,3}(?=["“”»'])/g;
 const ERSATZ = { '.': '\u2024', '!': '\ufe57', '?': '\ufe56' };
 const schuetze = (s) => s.replace(/[.!?]/g, (z) => ERSATZ[z]);
@@ -232,8 +233,8 @@ export function pruefeKiChat(seite) {
   if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');
   const angabe = findeKiAngabe(seite.textVoll ?? seite.text);
   if (angabe?.klar) {
-    return ok(ID, BEREICH, 'KI-Hinweis im sichtbaren Text der Startseite gefunden',
-      `Auf Ihrer Startseite hat der Check ${dienste.join(', ')} erkannt und im sichtbaren Text den Hinweis „${angabe.satz}“ gefunden. Der Check kann nicht beurteilen, ob die Angabe auf diesen Chat zutrifft.`);
+    return ok(ID, BEREICH, 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden',
+      `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und die Stelle „${angabe.satz}“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`);
   }
   if (angabe) {
     return befund({
