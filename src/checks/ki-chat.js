@@ -165,23 +165,19 @@ const HINWEISE = [
 ].map((muster) => new RegExp(muster, 'giu'));
 
 const KI_WORT = new RegExp(KI, 'iu');
-const VERNEINT = new RegExp(
-  `${VOR}(?:(?:nicht|nie|niemals|not|never) (?:(?!but |sondern )[\\p{L}-]+ ){0,3}|(?:keine?[nmrs]?|ohne|no|without) (?:\\p{L}+ )?)${KI}`, 'iu');
+// Jede Verneinung im Satz macht die Angabe unklar, egal worauf sie sich bezieht. Einzige Ausnahme ist die
+// übliche Formel „nicht mit einem Menschen, sondern mit einer KI“.
+const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
+const KEIN_MENSCH = /(?<![\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?)|not (?:\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?)(?=,? (?:sondern|but) )/giu;
+const istVerneint = (satz) => VERNEINUNG.test(satz.replace(KEIN_MENSCH, ''));
 
-const DANACH_VERNEINT = /^ (?:nicht|nie|niemals)(?![\p{L}-])/iu;
-const DAVOR = 80;
-
-/** Eine Verneinung steht in der Aussage selbst oder im selben Satzteil direkt daneben. */
-function istVerneint(satz, start, ende) {
-  const davor = satz.slice(Math.max(0, start - DAVOR), start).split(/[,;:–—()]/).at(-1);
-  return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 20));
-}
-
+const GANZ = 400;
 const UMFELD = 60;
 const MAX_STELLE = 90;
 
-/** Die Fundstelle mit etwas Umfeld, damit auch ein sehr langer „Satz“ (Menüs ohne Punkt) lesbar bleibt. */
+/** Der ganze Satz, bei Überlänge die Fundstelle mit etwas Umfeld, damit auch ein sehr langer „Satz“ (Menüs ohne Punkt) lesbar bleibt. */
 function auszug(satz, start, ende) {
+  if (satz.length <= GANZ) return satz.trim();
   const von = start > UMFELD ? satz.indexOf(' ', start - UMFELD) + 1 : 0;
   const grenze = Math.min(ende, start + MAX_STELLE) + UMFELD;
   const bis = grenze < satz.length ? satz.lastIndexOf(' ', grenze) : satz.length;
@@ -198,12 +194,12 @@ export function findeKiAngabe(text) {
   let unklar = null;
   for (const satz of saetze) {
     if (!KI_WORT.test(satz)) continue;
-    const frage = /\?[.!?]*$/.test(satz);
+    const klar = !/\?[.!?]*$/.test(satz) && !istVerneint(satz);
     for (const re of HINWEISE) {
       for (const m of satz.matchAll(re)) {
-        const ende = m.index + m[0].length;
-        if (!frage && !istVerneint(satz, m.index, ende)) return { klar: true, satz: auszug(satz, m.index, ende) };
-        unklar ??= { klar: false, satz: auszug(satz, m.index, ende) };
+        const angabe = { klar, satz: auszug(satz, m.index, m.index + m[0].length) };
+        if (klar) return angabe;
+        unklar ??= angabe;
       }
     }
   }

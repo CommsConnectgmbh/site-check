@@ -132,8 +132,8 @@ test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnun
   for (const t of [
     'Wer antwortet mir? Sie chatten mit einer KI.', 'Sie chatten mit einer KI. Möchten Sie fortfahren?',
     'Sie chatten mit einer KI? Ja, unser Chat ist KI-gestützt.',
-    'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', 'Kein KI-System ist unfehlbar, Sie chatten mit einer KI.',
-    'You are chatting with an AI, and no AI is perfect.', 'Unser Chat nutzt KI, nicht jede Antwort stimmt.',
+    'Sie chatten mit einer KI. Kein KI-System ist unfehlbar.', 'Unser Chat nutzt KI. Nicht jede Antwort stimmt.',
+    'Sie schreiben hier nicht mit einem Menschen, sondern mit einer KI.', 'You are not talking to a real person but to an AI.',
   ]) assert.equal(findeKiAngabe(t)?.klar, true, t);
 });
 
@@ -150,6 +150,10 @@ test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet si
     'Unser Chat nutzt KI nicht überall, sondern nur in der Testumgebung. Im Live-Chat antworten unsere Mitarbeiter.',
     'Unser Chat nutzt KI nicht nur für häufige Fragen, sondern hilft auch, wenn Sie gar nicht wissen, wo Sie anfangen sollen.',
     'Sie chatten bei uns nie mit einer KI, denn kein KI-System ist unfehlbar.', 'Never chat with our AI assistant.',
+    'Kein KI-Chat im Support: Sie chatten mit einer KI nur in unserer Produktdemo.',
+    'Sie chatten mit einer KI, wenn Sie die Demo öffnen; im Support antwortet keine KI.',
+    'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', "You are chatting with an AI, but it doesn't answer support requests.",
+    'Sie chatten nicht mit einem Menschen, sondern mit einer KI, aber nicht im Support.',
     'Sie chatten nicht mit einer KI, sondern mit unserem Team.', 'You are not chatting with an AI.',
   ]) assert.equal(findeKiAngabe(t)?.klar, false, t);
   // Ohne Aussage über den Chat bleibt es bei „nichts gefunden“.
@@ -158,6 +162,8 @@ test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet si
 
 test('KI-Chat: Die nicht eindeutige Stelle steht gekürzt im Befund', () => {
   assert.equal(findeKiAngabe('Start\nSie chatten mit einer KI, oder?\nEnde').satz, 'Sie chatten mit einer KI, oder?');
+  const ganz = 'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.';
+  assert.equal(findeKiAngabe(ganz).satz, ganz);
   const { satz } = findeKiAngabe(`${'Menü '.repeat(500)}Sie chatten mit einer KI ${'Fuß '.repeat(500)}?`);
   assert.match(satz, /^… .*Sie chatten mit einer KI .* …$/);
   assert.ok(satz.length <= 220, String(satz.length));
