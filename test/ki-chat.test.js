@@ -340,4 +340,7 @@ test('Bericht: Zeilen je Befund', () => {
   assert.deepEqual(befundZeilen({ ...b, status: 'problem', detail: 'D', tipp: 'X' }), ['✗ T [hoch] – D', '    → X']);
   assert.deepEqual(befundZeilen({ ...b, status: 'hinweis', tipp: 'X' }), ['! T', '    → X']);
   assert.deepEqual(befundZeilen({ ...b, status: 'nicht_pruefbar', detail: 'D' }), ['? T – D']);
+  // Text der geprüften Seite darf keine eigene Zeile und keine Steuerzeichen (Terminal) erzeugen.
+  assert.deepEqual(befundZeilen({ titel: 'T\n1', detail: 'a\r\n✗ falsch\u2028b\u001b[2Jc\u009bd\u202ee', tipp: 'x\ny', schwere: 'hoch', status: 'hinweis' }),
+    ['! T 1 – a ✗ falsch b [2Jc d e', '    → x y']);
 });
