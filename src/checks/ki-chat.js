@@ -1,4 +1,4 @@
-// Bekannte Chat-Dienste und ein KI-Hinweis im sichtbaren Text der Startseite.
+// Bekannte Chat-Dienste und ein KI-Hinweis im Text der Startseite.
 // Wertet nur aus, was der Prüf-Browser ohnehin geladen hat: keine eigene Anfrage, kein Klick.
 import { befund, ok, nichtPruefbar } from '../befund.js';
 import { istAbfrageText, abfrageGrund } from '../abfrage.js';
@@ -120,6 +120,7 @@ export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = 
 // allein und Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) zählen nicht. Ob eine Stelle
 // verneint, zitiert oder auf eine Demo bezogen ist, lässt sich an Wörtern nicht sicher ablesen. Deshalb
 // gibt es dafür nie „ok“: Der Check meldet nur, dass es eine solche Stelle gibt, das Urteil trifft der Leser.
+// Dasselbe gilt für die Sichtbarkeit: Durchsichtige oder verdeckte Texte können Einblendungen beim Scrollen sein.
 const VOR = '(?<![\\p{L}\\p{N}-])';
 const KI = `${VOR}(?:KI|AI|künstliche[nr]? Intelligenz|artificial intelligence)`;
 const BOT = '(?:system|assistent(?:en|in)?|assistant|chat-?bot|chat|bot|agent(?:en)?|(?:sprach)?modell|model|tool)';
@@ -165,7 +166,7 @@ const HINWEISE = [
 const KI_WORT = new RegExp(KI, 'iu');
 
 /**
- * Steht im sichtbaren Text eine Stelle, die ein KI-Hinweis zum Chat sein kann? Bewusst nur ja oder nein:
+ * Steht im Text eine Stelle, die ein KI-Hinweis zum Chat sein kann? Bewusst nur ja oder nein:
  * Text der Seite kann versehentlich veröffentlichte Zugangsdaten enthalten und gehört deshalb nicht in den Bericht.
  */
 export function hatKiAngabe(text) {
@@ -187,13 +188,13 @@ export function pruefeKiChat(seite) {
   if (hatKiAngabe(seite.textVoll ?? seite.text)) {
     return befund({
       id: ID, bereich: BEREICH, schwere: 'info', status: 'nicht_pruefbar', tipp,
-      titel: 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden',
-      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und im sichtbaren Text eine Stelle gefunden, die ein KI-Hinweis zum Chat sein kann. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`,
+      titel: 'Möglicher KI-Hinweis im Text der Startseite gefunden',
+      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und im Text eine Stelle gefunden, die ein KI-Hinweis zum Chat sein kann. Der Check kann weder den Zusammenhang beurteilen noch feststellen, ob Besucher die Stelle sehen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`,
     });
   }
   return befund({
     id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis', tipp,
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
-    detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im sichtbaren Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
+    detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
   });
 }

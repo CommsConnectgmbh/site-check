@@ -145,7 +145,7 @@ test('KI-Chat: Der Check urteilt nicht über Fragen, Verneinungen, Zitate und De
   ]) {
     const b = pruefeKiChat({ ...seite({ skripte: [INTERCOM] }), text });
     assert.equal(b.status, 'nicht_pruefbar', text);
-    assert.match(b.detail, /kann den Zusammenhang nicht beurteilen/);
+    assert.match(b.detail, /kann weder den Zusammenhang beurteilen noch feststellen, ob Besucher die Stelle sehen/);
   }
 });
 
@@ -243,14 +243,14 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
   assert.deepEqual(pruefeKiChat(mit), {
     id: 'ki-chat-hinweis', bereich: 'recht', schwere: 'info', status: 'hinweis',
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
-    detail: 'Der Check hat einen Chat-Dienst erkannt (Intercom, Crisp) und im sichtbaren Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.',
+    detail: 'Der Check hat einen Chat-Dienst erkannt (Intercom, Crisp) und im Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.',
     tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.',
   });
   const gefunden = pruefeKiChat({ ...mit, text: 'Sie chatten mit einer KI.' });
   assert.equal(gefunden.status, 'nicht_pruefbar');
   assert.equal(gefunden.tipp, pruefeKiChat(mit).tipp);
-  assert.equal(gefunden.titel, 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden');
-  assert.equal(gefunden.detail, 'Der Check hat auf Ihrer Startseite Intercom, Crisp erkannt und im sichtbaren Text eine Stelle gefunden, die ein KI-Hinweis zum Chat sein kann. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.');
+  assert.equal(gefunden.titel, 'Möglicher KI-Hinweis im Text der Startseite gefunden');
+  assert.equal(gefunden.detail, 'Der Check hat auf Ihrer Startseite Intercom, Crisp erkannt und im Text eine Stelle gefunden, die ein KI-Hinweis zum Chat sein kann. Der Check kann weder den Zusammenhang beurteilen noch feststellen, ob Besucher die Stelle sehen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.');
   // Ein Hinweis, der nur im Quelltext steht, ist für Besucher nicht sichtbar.
   assert.equal(pruefeKiChat({ ...mit, html: '<p hidden>Sie chatten mit einer KI.</p>' }).status, 'hinweis');
 });
@@ -304,10 +304,10 @@ test('KI-Chat in pruefe(): Dienst ohne und mit Hinweis am Ende einer langen Seit
   assert.equal(punkte(ohne.e.befunde), punkte(ohne.e.befunde.filter((x) => x.id !== 'ki-chat-hinweis')));
 
   const mit = await laufe(`<body>${lader}${FUELLTEXT}<footer>Sie chatten mit einer <b>KI</b>.</footer>`);
-  assert.deepEqual(mit.b.map((x) => x.titel), ['Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden']);
+  assert.deepEqual(mit.b.map((x) => x.titel), ['Möglicher KI-Hinweis im Text der Startseite gefunden']);
 });
 
-test('KI-Chat in pruefe(): Text einer vollständig ausgeblendeten Seite zählt nicht als sichtbar', async () => {
+test('KI-Chat in pruefe(): nicht dargestellter Text zählt nicht, bei durchsichtigem bleibt das Urteil offen', async () => {
   const satz = 'Sie chatten mit einer KI.';
   const inhalt = `${skript(INTERCOM)}<p>${satz}</p><script>var hinweis = "${satz}";</script>`;
   const faelle = [
@@ -318,11 +318,19 @@ test('KI-Chat in pruefe(): Text einer vollständig ausgeblendeten Seite zählt n
     ['nur Absatz ausgeblendet', `<html><body>${inhalt.replace('<p>', '<p style="display:none">')}<p>Hallo</p></body></html>`, 'hinweis'],
     ['sichtbar', `<html><body>${inhalt}</body></html>`, 'nicht_pruefbar'],
     ['sichtbar ohne eigene Box', `<html><body style="display:contents">${inhalt}</body></html>`, 'nicht_pruefbar'],
+    // Durchsichtig heißt nicht unsichtbar: Viele Seiten blenden Inhalte erst beim Scrollen ein. „Kein Hinweis gefunden“
+    // wäre dort falsch. Deshalb bleibt es bei „nicht prüfbar“ mit der Bitte, die Sichtbarkeit selbst zu prüfen.
+    ['html durchsichtig', `<html style="opacity:0"><body>${inhalt}</body></html>`, 'nicht_pruefbar'],
+    ['body durchsichtig', `<html><body style="opacity:0">${inhalt}</body></html>`, 'nicht_pruefbar'],
+    ['Rahmen durchsichtig', `<html><body><div style="opacity:0">${inhalt}</div></body></html>`, 'nicht_pruefbar'],
+    ['Absatz durchsichtig', `<html><body>${inhalt.replace('<p>', '<p style="opacity:0">')}</body></html>`, 'nicht_pruefbar'],
+    ['Einblendung beim Scrollen', `<html><body><div style="height:4000px"></div><div id="e" style="opacity:0">${inhalt}</div><script>new IntersectionObserver((x)=>{if(x[0].isIntersecting)e.style.opacity=1}).observe(e)</script></body></html>`, 'nicht_pruefbar'],
   ];
   const ergebnisse = [];
   for (const [name, html] of faelle) {
     const { b } = await laufe(html);
     assert.match(b[0].detail, /Intercom/, name);
+    if (b[0].status === 'nicht_pruefbar') assert.match(b[0].detail, /noch feststellen, ob Besucher die Stelle sehen\. Bitte prüfen Sie/, name);
     ergebnisse.push([name, b[0].status]);
   }
   assert.deepEqual(ergebnisse, faelle.map(([name, , status]) => [name, status]));
