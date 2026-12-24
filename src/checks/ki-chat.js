@@ -168,10 +168,16 @@ const KI_WORT = new RegExp(KI, 'iu');
 // Jede Verneinung im Satz macht die Angabe unklar, egal worauf sie sich bezieht. Einzige Ausnahme ist die
 // übliche Formel „nicht mit einem Menschen, sondern mit einer KI“.
 const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?|erlei)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
-const KEIN_MENSCH = /(?<![\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern mit |not (?:\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but (?:with |to )?)(?=(?:einer|einem|unserer|unserem|an|our) )/giu;
-// Punkte in Abkürzungen beenden keinen Satz. Sie werden zum Trennen ersetzt und im Zitat wiederhergestellt.
-const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|usw|etc|e\. ?g|i\. ?e)\./giu;
-const PUNKT = '\u2024';
+const KEIN_MENSCH = new RegExp(
+  `(?<![\\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern|not (?:\\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but) (?=${MIT_KI})`, 'giu');
+const ZITAT = /["„“”«»]/;
+// Satzzeichen in Abkürzungen und vor einem schließenden Anführungszeichen beenden keinen Satz. Sie werden
+// zum Trennen ersetzt und im Zitat wiederhergestellt.
+const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|e\. ?g|i\. ?e)\./giu;
+const VOR_ZITATENDE = /[.!?]{1,3}(?=["“”»'])/g;
+const ERSATZ = { '.': '\u2024', '!': '\ufe57', '?': '\ufe56' };
+const schuetze = (s) => s.replace(/[.!?]/g, (z) => ERSATZ[z]);
+const stelleHer = (s) => s.replaceAll(ERSATZ['.'], '.').replaceAll(ERSATZ['!'], '!').replaceAll(ERSATZ['?'], '?');
 const istVerneint = (satz) => VERNEINUNG.test(satz.replace(KEIN_MENSCH, ''));
 
 const GANZ = 400;
@@ -189,19 +195,19 @@ function auszug(satz, start, ende) {
 
 /**
  * Sucht im sichtbaren Text eine Aussage über KI im Chat, im Assistenten oder im Gespräch.
- * null = nichts gefunden, klar = Aussage. Steht sie in einer Frage oder neben einer Verneinung, ist sie
- * nicht klar: Was gemeint ist, lässt sich an Wörtern nicht sicher ablesen, das entscheidet der Leser.
+ * null = nichts gefunden, klar = Aussage. Steht sie in einer Frage, neben einer Verneinung oder
+ * einem Zitat, ist sie nicht klar: Was gemeint ist, lässt sich an Wörtern nicht sicher ablesen, das entscheidet der Leser.
  */
 export function findeKiAngabe(text) {
   const saetze = normalisiereText(text).replace(/[’‘]/g, "'")
-    .replace(ABKUERZUNG, (m) => m.replaceAll('.', PUNKT)).match(/[^.!?\n]+[.!?]*/g) || [];
+    .replace(ABKUERZUNG, schuetze).replace(VOR_ZITATENDE, schuetze).match(/[^.!?\n]+[.!?]*/g) || [];
   let unklar = null;
   for (const satz of saetze) {
     if (!KI_WORT.test(satz)) continue;
-    const klar = !/\?[.!?]*$/.test(satz) && !istVerneint(satz);
+    const klar = !/[?\ufe56]/.test(satz) && !istVerneint(satz) && !ZITAT.test(satz);
     for (const re of HINWEISE) {
       for (const m of satz.matchAll(re)) {
-        const angabe = { klar, satz: auszug(satz, m.index, m.index + m[0].length).replaceAll(PUNKT, '.') };
+        const angabe = { klar, satz: stelleHer(auszug(satz, m.index, m.index + m[0].length)) };
         if (klar) return angabe;
         unklar ??= angabe;
       }
@@ -229,7 +235,7 @@ export function pruefeKiChat(seite) {
     return befund({
       id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
       titel: 'Chat-Dienst erkannt, KI-Angabe auf der Startseite nicht eindeutig',
-      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und den Satz „${angabe.satz}“ gefunden. Er kann die Frage oder Verneinung nicht sicher deuten. Er kann auch nicht erkennen, ob eine KI oder ein Mensch antwortet.`,
+      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und den Satz „${angabe.satz}“ gefunden. Er kann die Formulierung nicht sicher deuten. Er kann auch nicht erkennen, ob eine KI oder ein Mensch antwortet.`,
       tipp: 'Prüfen Sie die Stelle auf Ihrer Startseite. Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats mit einer eindeutigen Aussage darauf hin (Art. 50 Abs. 1 und 5 der KI-VO).',
     });
   }
