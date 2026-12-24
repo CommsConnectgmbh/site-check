@@ -5,7 +5,7 @@ import { ladeSeite } from '../src/checks/browser.js';
 import { pruefe, punkte } from '../src/pruefen.js';
 import { starteServer, testOptionen } from './hilfen.js';
 
-const link = (text, pfad = '/x') => ({ text, href: `https://shop.test${pfad}` });
+const link = (text, pfad = '/x') => ({ text, sichtbar: text, href: `https://shop.test${pfad}` });
 const KORB = link('Warenkorb', '/warenkorb');
 const seite = (extra = {}) => ({ links: [], text: '', ...extra });
 
@@ -15,7 +15,7 @@ test('Widerruf: Warenkorb-Link an Text oder Pfad erkannt', () => {
     assert.equal(hatWarenkorb([l]), true, JSON.stringify(l));
   }
   for (const l of [link('Shop'), link('Warenkorbabbrecher zurückgewinnen'), link('Cart abandonment software'), link('So füllen Sie Ihren Warenkorb richtig'), link('Go-Kart', '/kart'),
-    link('', '/cartoon'), link('', '/blog/2026/12/cart'), link('', '/produkte/warenkorb-software'), { text: 'Warenkorb', href: 'javascript:void(0)' }, { text: '', href: 'kein link/cart' }]) {
+    link('', '/cartoon'), link('', '/blog/2026/12/cart'), link('', '/produkte/warenkorb-software'), { ...KORB, href: 'javascript:void(0)' }, { ...link(''), href: 'kein link/cart' }, { ...link(''), text: 'Warenkorb' }]) {
     assert.equal(hatWarenkorb([l]), false, JSON.stringify(l));
   }
 });
@@ -23,12 +23,13 @@ test('Widerruf: Warenkorb-Link an Text oder Pfad erkannt', () => {
 test('Widerruf: typische Beschriftungen in Link, Knopf oder Text', () => {
   for (const t of ['Vertrag widerrufen', 'VERTRAG WIDERRUFEN', 'Vertrag hier widerrufen', 'Vertrag jetzt online widerrufen', 'Bestellung widerrufen', 'Kauf widerrufen', 'Widerruf erklären',
     'Widerruf einreichen', 'Online-Widerruf', 'Withdraw from contract here', 'Withdraw from the contract']) {
-    assert.equal(hatWiderrufsfunktion({ beschriftungen: [t] }), true, `Beschriftung ${t}`);
+    assert.equal(hatWiderrufsfunktion({ links: [link(t)] }), true, `Link ${t}`);
+    assert.equal(hatWiderrufsfunktion({ knoepfe: [t] }), true, `Knopf ${t}`);
     assert.equal(hatWiderrufsfunktion({ text: `Start\n${t}\nImpressum` }), true, `Text ${t}`);
   }
   for (const t of ['Widerrufsbelehrung', 'Widerruf', 'Widerrufsrecht', 'Muster-Widerrufsformular', 'Sie können Ihre Einwilligung jederzeit widerrufen.', 'Cookie-Einwilligung hier widerrufen',
     'Vertrag kündigen', 'Withdraw consent', 'Unser Vertrag. Einwilligung widerrufen']) {
-    assert.equal(hatWiderrufsfunktion({ beschriftungen: [t], text: t }), false, t);
+    assert.equal(hatWiderrufsfunktion({ links: [link(t)], knoepfe: [t], text: t }), false, t);
   }
 });
 
@@ -36,7 +37,7 @@ test('Widerruf: Ergebnisse mit festem Wortlaut, nie „ok“ bei gefundener Besc
   const kurz = (b) => [b.id, b.bereich, b.schwere, b.status, b.titel];
   assert.deepEqual(kurz(pruefeWiderruf(seite({ links: [link('Start')] }))), ['widerruf-funktion', 'recht', 'info', 'ok', 'Kein Warenkorblink auf der Startseite gefunden']);
   // Eine gefundene Beschriftung zählt auch ohne Warenkorb, zum Beispiel in einem Vertragsportal.
-  for (const extra of [{ text: 'Vertrag widerrufen' }, { beschriftungen: ['Vertrag widerrufen'] }]) {
+  for (const extra of [{ text: 'Vertrag widerrufen' }, { knoepfe: ['Vertrag widerrufen'] }]) {
     assert.equal(pruefeWiderruf(seite(extra)).status, 'nicht_pruefbar', JSON.stringify(extra));
   }
   const fehlt = pruefeWiderruf(seite({ links: [KORB, link('Widerrufsbelehrung')] }));
@@ -109,7 +110,7 @@ async function laufe(html) {
 const UNSICHTBAR = (w) => {
   const felder = ['password', 'hidden', 'text', 'search'].map((t) => `<input type="${t}" role="button" value="${w}">`).join('') + `<input role="button" value="${w}"><textarea role="button">${w}</textarea><textarea>${w}</textarea>`;
   const versteckt = `<a href="/x">${w}</a><button>${w}</button><div role="button">${w}</div><input type="submit" value="${w}"><select role="button"><option>${w}</option></select><div contenteditable><a href="/y">${w}</a><b role="button">${w}</b></div><div role="textbox"><button>${w}</button></div>`;
-  return `${felder}<button>${felder}</button><a href="/z">${felder}<span style="display:none">${w}</span></a><button><script type="text/x">${w}</script><style>/* ${w} */</style></button>
+  return `${felder}<button>${felder}</button><a href="/z">${felder}<span style="display:none">${w}</span></a><a href="/hilfe"><script type="text/x">${w}</script><span style="display:none">${w}</span></a><button><script type="text/x">${w}</script><style>/* ${w} */</style></button>
     <a href="/s"><style>/* ${w} */</style></a><div style="display:none">${versteckt}</div><div style="visibility:hidden">${versteckt}</div>`;
 };
 
@@ -124,6 +125,9 @@ test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
     [['password', 'hidden', 'text'].map((t) => `<input type="${t}" role="button" value="Vertrag widerrufen">`).join('') + '<input role="button" value="Vertrag widerrufen"><a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
     // Unsichtbares und Feldinhalte zählen nicht, auch nicht verschachtelt.
     [UNSICHTBAR('Vertrag widerrufen') + '<a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
+    // Der Warenkorb zählt nur mit sichtbarem Linktext oder passendem Pfad, nicht mit einem Auswahlpunkt.
+    [UNSICHTBAR('Warenkorb') + '<a href="/hilfe"><select><option>Warenkorb</option></select></a>', [['ok'], ['ok']]],
+    ['<a href="/x1">Zum <b>Warenkorb</b> (0)<input value="Hilfe"></a>', [['hinweis'], ['ok']]],
     ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
   ];
   assert.deepEqual(await Promise.all(faelle.map(([html]) => laufe(`<body>${html}</body>`))), faelle.map(([, e]) => e));
@@ -136,9 +140,10 @@ test('ladeSeite: Beschriftung sichtbarer Knöpfe, ohne Feldinhalte, Verstecktes,
   });
   try {
     const { abruf, chromePfad } = testOptionen(server);
-    const { beschriftungen, textVoll, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    const { knoepfe, links, textVoll, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
     assert.equal(fehler, undefined);
-    assert.deepEqual(beschriftungen, ['Senden', 'Los', 'Weiter', 'Mehr', 'Kasse', 'Menü']);
+    assert.deepEqual(knoepfe, ['Senden', 'Los', 'Weiter', 'Mehr']);
+    assert.deepEqual(links.map((l) => l.sichtbar).filter(Boolean), ['Kasse', 'Menü']);
     assert.match(textVoll, /Weiter/);
     assert.doesNotMatch(textVoll, /geheim/);
   } finally { await server.schliessen(); }

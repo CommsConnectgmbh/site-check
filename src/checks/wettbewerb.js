@@ -14,14 +14,14 @@ export const wettbewerbNichtPruefbar = (grund) => [
   nichtPruefbar(UMWELT, BEREICH, 'Umweltaussagen', grund),
 ];
 
-// Ein Shop gibt sich hier nur durch einen Link zum Warenkorb zu erkennen, am Text oder am Ende des Pfads.
+// Ein Shop gibt sich hier nur durch einen Link zum Warenkorb zu erkennen, am sichtbaren Text oder am Ende des Pfads.
 const KORB_TEXT = /^(?:(?:zum|mein|ihr) )?(?:(?:warenkorb|einkaufswagen|einkaufskorb)(?:[ :()\d.,€]|artikel|ansehen|anzeigen|öffnen)*|(?:(?:shopping )?cart|shopping bag|basket)[ :()\d.,€]*)$/i;
 const KORB_PFAD = /^\/(?:[\w-]+\/){0,2}(?:warenkorb|einkaufswagen|cart|shopping-cart|basket)(?:\.\w{2,5})?\/?$/i;
 
 export function hatWarenkorb(links = []) {
   return links.some((l) => {
     if (!URL.canParse(l.href) || !/^https?:/.test(l.href)) return false;
-    return KORB_TEXT.test(normalisiereText(l.text).replace(/\n/g, ' ')) || KORB_PFAD.test(new URL(l.href).pathname);
+    return KORB_TEXT.test(normalisiereText(l.sichtbar).replace(/\n/g, ' ')) || KORB_PFAD.test(new URL(l.href).pathname);
   });
 }
 
@@ -34,9 +34,9 @@ const WIDERRUF_TEXT = new RegExp([
   'withdraw from (?:(?:the|this|your|my|a) )?contract',
 ].map((m) => `(?<![\\p{L}-])${m}(?!\\p{L})`).join('|'), 'iu');
 
-/** text: sichtbarer Text der Seite; beschriftungen: sichtbare Beschriftungen ihrer Links und Knöpfe. */
-export function hatWiderrufsfunktion({ beschriftungen = [], text = '' }) {
-  return [text, ...beschriftungen].some((t) => WIDERRUF_TEXT.test(normalisiereText(t)));
+/** Sucht im sichtbaren Text und einzeln in Links und Knöpfen: Im Text verschmelzen Nachbarn ohne Leerzeichen. */
+export function hatWiderrufsfunktion({ links = [], knoepfe = [], text = '' }) {
+  return [text, ...knoepfe, ...links.map((l) => l.sichtbar)].some((t) => WIDERRUF_TEXT.test(normalisiereText(t)));
 }
 
 /** Wertet das Ergebnis von ladeSeite aus. */
@@ -44,7 +44,7 @@ export function pruefeWiderruf(seite) {
   const grund = seitenGrund(seite);
   if (grund) return nichtPruefbar(WIDERRUF, BEREICH, 'Widerrufsfunktion', grund);
   const tipp = 'Wenn Verbraucher über Ihre Website Verträge schließen und ein Widerrufsrecht haben, muss die Widerrufsfunktion während der gesamten Widerrufsfrist ständig verfügbar, hervorgehoben platziert und leicht zugänglich sein. Beschriften Sie die Funktion gut lesbar mit „Vertrag widerrufen“ oder einer gleichbedeutenden eindeutigen Formulierung. Zur Orientierung dient § 356a BGB.';
-  if (hatWiderrufsfunktion({ beschriftungen: seite.beschriftungen, text: seite.textVoll ?? seite.text })) {
+  if (hatWiderrufsfunktion({ links: seite.links, knoepfe: seite.knoepfe, text: seite.textVoll ?? seite.text })) {
     return befund({
       id: WIDERRUF, bereich: BEREICH, status: 'nicht_pruefbar', tipp,
       titel: 'Mögliche Widerrufsfunktion auf der Startseite gefunden',

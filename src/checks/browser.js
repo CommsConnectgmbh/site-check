@@ -148,18 +148,20 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     if (antwort?.fehler) return { fehler: antwort.fehler };
     await page.waitForTimeout(3500);
     const auslesen = async () => ({ einbindungen: await mitFrist(page.evaluate(sammleEinbindungen), 8000, BLOCKIERT), ...await mitFrist(page.evaluate(() => {
-      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
-      // Sichtbare Beschriftungen von Links und Knöpfen, einzeln: Im Seitentext verschmelzen Nachbarn ohne Leerzeichen.
-      // innerText dargestellter Elemente enthält weder Verstecktes noch Skript, Stil oder den Wert von Eingabefeldern.
+      // Sichtbare Beschriftung eines Links oder Knopfs: innerText dargestellter Elemente enthält weder Verstecktes noch
+      // Skript, Stil oder den Wert von Eingabefeldern, wohl aber Auswahlpunkte; Elemente mit Auswahlliste zählen nicht.
       // Der Wert eines Felds zählt nur bei <input type="submit"> und "button", dort ist er die Beschriftung.
       const KNOPF = 'input[type="submit"], input[type="button"]';
-      const beschriftungen = [...document.querySelectorAll(`a[href], button, [role="button"]:not(input, textarea, select), ${KNOPF}`)].slice(0, 2500)
-        .filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => ((e.matches(KNOPF) ? e.value : e.innerText) || '').trim().slice(0, 80)).filter(Boolean);
+      const sichtbar = (e) => (e.checkVisibility({ visibilityProperty: true }) && !e.querySelector('select')
+        ? ((e.matches(KNOPF) ? e.value : e.innerText) || '').trim().slice(0, 80) : '');
+      // text: auch verstecktes, etwa für ein Impressum im zugeklappten Menü. sichtbar: nur, was ein Besucher liest.
+      const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href, sichtbar: sichtbar(a) }));
+      const knoepfe = [...document.querySelectorAll(`button, [role="button"]:not(a[href], input, textarea, select), ${KNOPF}`)].slice(0, 500).map(sichtbar).filter(Boolean);
       // textVoll: Ein KI-Hinweis steht oft erst am Ende langer Seiten (Fußzeile).
       // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
       const dargestellt = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
       const inhalt = document.body ? document.body.innerText.slice(0, 500_000) : '';
-      return { links, beschriftungen, text: inhalt.slice(0, 20000), textVoll: dargestellt ? inhalt : '', html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
+      return { links, knoepfe, text: inhalt.slice(0, 20000), textVoll: dargestellt ? inhalt : '', html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
     }), 8000, BLOCKIERT) });
     let daten;
     try {
