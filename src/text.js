@@ -87,9 +87,11 @@ export function linksAusHtml(html) {
   const auf = /<a\b/gi;
   const zitat = /["']/g;
   const zu = /<\/a>/gi;
-  const letztesZu = s.toLowerCase().lastIndexOf('</a>');
+  let letztesZu = -1; // im Original gesucht: Kleinschreibung kann den Text verlängern (İ)
+  for (const m of s.matchAll(zu)) letztesZu = m.index;
   for (let m; (m = auf.exec(s)) && m.index < letztesZu;) {
     const abschnitt = s.indexOf('>', auf.lastIndex);
+    if (abschnitt < 0) break;
     let treffer = null;
     let tagEnde = -1;
     for (const h of s.slice(auf.lastIndex, abschnitt).matchAll(/href=["']/gi)) {

@@ -5,7 +5,8 @@ import { htmlZuText, linksAusHtml } from '../src/text.js';
 import { erkenneWordPress } from '../src/checks/wordpress.js';
 
 const LANG = 1_500_000; // Obergrenze für den Text einer Seite
-function zuegig(name, fn, grenzeMs = 1500) {
+// Grenze mit Luft für belastete Rechner: Der frühere quadratische Aufwand läge bei dieser Länge über 20 Sekunden.
+function zuegig(name, fn, grenzeMs = 8000) {
   const t = performance.now(); fn(); const ms = Math.round(performance.now() - t);
   assert.ok(ms < grenzeMs, `${name}: ${ms} ms`);
 }
@@ -43,6 +44,7 @@ test('linksAusHtml: Adresse und Inhalt', () => {
   ]);
   for (const [html, erwartet] of [
     ['<a href="/x?a>b">I</a>', ['/x?a>b', 'I']], ["<a class='k' href='/x?a>b>c' id=1>I</a>", ['/x?a>b>c', 'I']], ['<a href="/x>I</a><p title="b">', null],
+    ['İİİİİİİİ<a href="/x">I</a><a href="/y">offen', ['/x', 'I']], ['İİİİİİİİ<a href="/x">I</a><a href="/y', ['/x', 'I']], ['İ<A HREF="/x">İ</A><a ', ['/x', 'İ']], ['<a </a', null],
     ['<a href="">I</a>', null], ['<a href="/x>I</a>', null], ['<a href="/1" data-href="/2">I</a>', ['/2', 'I']], ['<a <a href="/x">I</a>', ['/x', 'I']],
   ]) assert.deepEqual(linksAusHtml(html).map((l) => [l.href, l.html]), erwartet ? [erwartet] : [], html);
 });

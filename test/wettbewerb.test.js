@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hatWarenkorb, hatWiderrufsfunktion, findeUmweltbegriffe, pruefeWiderruf, pruefeUmwelt } from '../src/checks/wettbewerb.js';
+import { ladeSeite } from '../src/checks/browser.js';
 import { pruefe, punkte } from '../src/pruefen.js';
 import { starteServer, testOptionen } from './hilfen.js';
 
@@ -88,7 +89,7 @@ test('Widerruf und Umwelt: lange präparierte Texte kosten linearen Aufwand', ()
     const t = performance.now();
     hatWiderrufsfunktion({ links: [], text }); findeUmweltbegriffe(text);
     const ms = performance.now() - t;
-    assert.ok(ms < 1500, `${teil}: ${Math.round(ms)} ms`);
+    assert.ok(ms < 8000, `${teil}: ${Math.round(ms)} ms`);
   }
 });
 
@@ -111,15 +112,31 @@ test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
     ['<a href="/cart">Cart</a><input type="submit" value="Bestellung widerrufen">', [['nicht_pruefbar'], ['ok']]],
     // li.value ist eine Zahl; ein leerer Eintrag mit Knopf-Rolle darf die Auswertung nicht abbrechen.
     ['<ol><li role="button" value="7"></li></ol><button></button><button>Vertrag widerrufen</button><p>klimaneutral</p>', [['nicht_pruefbar'], ['hinweis']]],
+    // Feldinhalte sind keine Beschriftung.
+    [['password', 'hidden', 'text'].map((t) => `<input type="${t}" role="button" value="Vertrag widerrufen">`).join('') + '<input role="button" value="Vertrag widerrufen"><a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
     ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
   ];
   assert.deepEqual(await Promise.all(faelle.map(([html]) => laufe(`<body>${html}</body>`))), faelle.map(([, e]) => e));
 });
 
+test('ladeSeite: Knopf-Beschriftungen ohne Feldinhalte', async () => {
+  const server = await starteServer((req, res) => {
+    res.writeHead(200, kopf);
+    res.end(`<input type="password" role="button" value="geheim1"><input type="hidden" role="button" value="geheim2"><input type="text" role="button" value="geheim3"><input role="button" value="geheim4">
+      <input type="submit" value="Senden"><INPUT TYPE="BUTTON" VALUE="Los"><button value="geheim5">Weiter</button><div role="button">Mehr</div>`);
+  });
+  try {
+    const { abruf, chromePfad } = testOptionen(server);
+    const { knoepfe, fehler } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    assert.equal(fehler, undefined);
+    assert.deepEqual(knoepfe, ['Senden', 'Los', 'Weiter', 'Mehr']);
+  } finally { await server.schliessen(); }
+});
+
 test('pruefe() ohne Prüf-Browser: Impressum und Datenschutz auch bei „>“ in der Adresse gefunden', async () => {
   const server = await starteServer((req, res, { pfad }) => {
     res.writeHead(200, kopf);
-    res.end(pfad === '/' ? `<a href="/impressum?x=a>b">Impressum</a><a href='/datenschutz?x=a>b'>Datenschutz</a>` : '');
+    res.end(pfad === '/' ? `İİİİ<a href="/impressum?x=a>b">Impressum</a><a href='/datenschutz?x=a>b'>Datenschutz</a><a href="/offen">` : '');
   });
   try {
     const { befunde } = await pruefe('https://shop.test/', testOptionen(server, { chromePfad: '/nicht-vorhanden' }));

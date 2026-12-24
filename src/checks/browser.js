@@ -149,7 +149,8 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
     await page.waitForTimeout(3500);
     const auslesen = async () => ({ einbindungen: await mitFrist(page.evaluate(sammleEinbindungen), 8000, BLOCKIERT), ...await mitFrist(page.evaluate(() => {
       const links = [...document.querySelectorAll('a[href]')].slice(0, 2000).map((a) => ({ text: (a.innerText || a.textContent || '').trim().slice(0, 80), href: a.href }));
-      const knoepfe = [...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]')].slice(0, 500).map((k) => String((k.tagName === 'INPUT' ? k.value : k.innerText || k.textContent) || '').trim().slice(0, 80));
+      // Bei Eingabefeldern nur echte Knöpfe: Der Wert anderer Felder ist ein Inhalt, keine Beschriftung.
+      const knoepfe = [...document.querySelectorAll('button, [role="button"]:not(input), input[type="submit"], input[type="button"]')].slice(0, 500).map((k) => String((k.tagName === 'INPUT' ? k.value : k.innerText || k.textContent) || '').trim().slice(0, 80));
       // textVoll: Ein KI-Hinweis steht oft erst am Ende langer Seiten (Fußzeile).
       // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
       const dargestellt = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
