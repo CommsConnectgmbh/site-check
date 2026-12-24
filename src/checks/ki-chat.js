@@ -57,15 +57,10 @@ function tagEnde(quelle, ab) {
   return -1;
 }
 
-// Kommentare in Skripten; Zeichenketten werden mitgelesen, damit „//“ in Adressen nicht als Kommentar gilt.
-const SKRIPT_TEILE = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:[^"\\\n]+|\\[\s\S])*"?|'(?:[^'\\\n]+|\\[\s\S])*'?|`(?:[^`\\]+|\\[\s\S])*`?/g;
-// Nur Stellen, die etwas einbinden: src = "…", src: "…", setAttribute('src', "…"), import "…", from "…", import("…")
-const EINBINDUNG = /(?:\bsrc["']?\s*[=:]\s*|\bsetAttribute\(\s*["']src["']\s*,\s*|\bimport\s*\(\s*|\b(?:import|from)\s*)["'`]((?:https?:)?\/\/[^\s"'`<>\\]+)/gi;
-
 /**
  * Adressen aus Skripten und Rahmen im HTML, auch aus zurückgehaltenen (data-src u. Ä.), die erst nach
- * einer Einwilligung laden. Links, Texte, Kommentare, reine Daten und Inhalte, die der Browser nicht
- * ausführt (template, noscript), zählen nicht. Läuft einmal in Dokumentreihenfolge durch, ohne
+ * einer Einwilligung laden. Links, Texte, Kommentare, Skripttext und Inhalte, die der Browser nicht
+ * ausführt (template, noscript), zählen nicht. Was ein Skript nachlädt, zeigen die beobachteten Anfragen. Läuft einmal in Dokumentreihenfolge durch, ohne
  * zurückzuspringen: Der Aufwand bleibt auch bei präparierten Seiten linear.
  */
 function adressenImHtml(html) {
@@ -100,10 +95,6 @@ function adressenImHtml(html) {
 
     const a = attribute(quelle.slice(tagStart, tagZu));
     for (const [name, wert] of Object.entries(a)) if (/(^|-)src$/.test(name)) adressen.push(wert);
-    if (element === 'script' && !/json/i.test(a.type || '')) {
-      const inhalt = quelle.slice(tagZu + 1, ende).replace(SKRIPT_TEILE, (s) => (s[0] === '/' ? ' ' : s)).replaceAll('\\/', '/');
-      for (const [, adresse] of inhalt.matchAll(EINBINDUNG)) adressen.push(adresse);
-    }
   }
   return adressen;
 }
@@ -179,7 +170,7 @@ const KEIN_MENSCH = new RegExp(
 // Zitate dürfen über Zeilen gehen. Einfache Anführungszeichen zählen nur paarweise am Wortrand, sonst sind es
 // Apostrophe. Gefundene Zitate kommen auf eine Zeile und bekommen eine Marke, die im Auszug wieder entfällt.
 const MARKE = '\ue000';
-const ZITATE = /[„“"«»][^„“”"«»]{0,600}[“”"«»]|(?<![\p{L}\p{N}])['‚‘](?=[\p{L}\p{N}])(?:[^'‚‘’]|(?<=\p{L})['’](?=\p{L})){0,600}['‘’](?![\p{L}\p{N}])/gu;
+const ZITATE = /[„“"«»][^„“”"«»]*[“”"«»]|(?<![\p{L}\p{N}])['‚‘](?=\s*[\p{L}\p{N}])(?:[^'‚‘’]|(?<=\p{L})['’](?=\p{L}))*['‘’](?![\p{L}\p{N}])/gu;
 const ZITAT = /["„“”«»\ue000]/;
 // Satzzeichen in Abkürzungen und vor einem schließenden Anführungszeichen beenden keinen Satz. Sie werden
 // zum Trennen ersetzt und im Zitat wiederhergestellt.

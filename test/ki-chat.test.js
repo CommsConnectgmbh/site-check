@@ -43,20 +43,11 @@ test('KI-Chat: jeder Dienst wird an Anfrage, Skript-Adresse und HTML erkannt', (
 
 test('KI-Chat: Einbau-Schnipsel, noch nicht freigegebene Skripte und Chat-Rahmen im HTML', () => {
   const faelle = [
-    ['Intercom', `<script>(function(){var s=d.createElement('script');s.src='https://widget.intercom.io/widget/' + APP_ID;})()</script>`],
-    ['Drift', `<script>o.src = "https://js.driftt.com/include/" + n + "/" + t + ".js";</script>`],
-    ['Crisp', `<script>s.src="https:\\/\\/client.crisp.chat\\/l.js";</script>`],
-    ['Tawk.to', `<!--Start of Tawk.to Script--><script>s1.src='https://embed.tawk.to/1/2';</script><!--End-->`],
+    ['Tawk.to', `<!--Start of Tawk.to Script-->${skript('https://embed.tawk.to/1/2')}<!--End-->`],
+    ['Landbot', `<script type="module" src="https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs"></script>`],
     ['LiveChat', `<script type="text/plain" data-src="//cdn.livechatinc.com/tracking.js"></script>`],
     ['Chatbase', `<iframe src="https://www.chatbase.co/chatbot-iframe/abc?a=1&amp;b=2"></iframe>`],
   ];
-  faelle.push(
-    ['Intercom', `<script>s.setAttribute('src', 'https://widget.intercom.io/widget/abc');</script>`],
-    ['Landbot', `<script type="module">import Landbot from 'https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs';</script>`],
-    ['Landbot', '<script>import(`https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs`)</script>'],
-    ['Crisp', `<script>// Chat laden\nvar u = 'https://a.test/x'; /* Crisp */ s.src = "https://client.crisp.chat/l.js"; // Ende</script>`],
-    ['Crisp', `<script type="text/plain">d.write('<script src="https://client.crisp.chat/l.js"><\\/script>')</script>`],
-  );
   for (const [name, html] of faelle) assert.deepEqual(erkenneChatDienste(seite({ html })), [name], html);
   const zwei = seite({ html: skript(INTERCOM), anfragen: [anfrage(INTERCOM), anfrage('https://client.crisp.chat/l.js')] });
   assert.deepEqual(erkenneChatDienste(zwei), ['Intercom', 'Crisp']);
@@ -77,10 +68,10 @@ test('KI-Chat: Tracking, Links, Texte, Kommentare und ähnliche Hosts sind kein 
     `<!-- ${skript(INTERCOM)} -->`,
     `<script type="application/ld+json">{"url":"${INTERCOM}"}</script>`,
     `<script type="application/json">{"text":"${INTERCOM}"}</script>`,
-    // Stillgelegter Code und reine Zeichenketten binden nichts ein.
-    `<script>// s.src = '${INTERCOM}';\nvar a = 1;</script>`, `<script>/* s.src = '${INTERCOM}';\n */ var a = 1;</script>`,
-    `<script>var a = "x"; // import('${INTERCOM}')</script>`, `<script>var frueher = '${INTERCOM}';</script>`,
-    `<script>var csp = ["https://client.crisp.chat/l.js", "${INTERCOM}"];</script>`,
+    // Skripttext zählt nie: Ob er etwas einbindet, zeigt erst die beobachtete Anfrage.
+    ...[`// s.src = '${INTERCOM}';`, `/* s.src = '${INTERCOM}'; */`, `var frueher = '${INTERCOM}';`, `var c = { src: '${INTERCOM}' };`,
+      `var beispiel = "s.src = '${INTERCOM}'";`, `var b = 's.setAttribute("src", "${INTERCOM}")';`, `var b = \`import("${INTERCOM}")\`;`,
+      `s.src = '${INTERCOM}';`].map((js) => `<script>${js}</script>`),
   ]) assert.deepEqual(erkenneChatDienste(seite({ html })), [], html);
 });
 
@@ -177,6 +168,11 @@ test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet si
     'Unser Chat nutzt KI für Fragen zu Versand, Rückgabe usw. ausschließlich in der Demo und niemals im Support.',
     'Our chat uses AI for questions about shipping, returns etc. only in the demo and never in support.',
     'Vorschau (nur Demo): „Willkommen!\nSie chatten mit einer KI.\nAntworten können Fehler enthalten.“ Im Support antwortet unser Team.',
+    `Früher stand hier: „Willkommen!\n${'Wir freuen uns auf Ihre Nachricht.\n'.repeat(60)}Sie chatten mit einer KI.\nBis gleich.“ Das gilt nicht mehr.`,
+    `Früher stand hier: ‚ Willkommen!\n${'Wir freuen uns auf Ihre Nachricht.\n'.repeat(60)}Sie chatten mit einer KI.\nBis gleich.‘ Das gilt nicht mehr.`,
+    `This is outdated: ' \nHi! ${"We're here to help.\n".repeat(60)}You're chatting with an AI.\nPlease wait.'`,
+    `This is outdated: ‘\nHi! ${'We’re here to help.\n'.repeat(60)}You’re chatting with an AI.\nPlease wait.’`,
+    `This is outdated: "\nHi!\nYou're chatting with an AI.\nPlease wait." Our team replies.`, 'Veraltet: »Willkommen!\nSie chatten mit einer KI.\nBis gleich.«',
     "Der Hinweis 'Sie chatten mit einer KI.' ist veraltet.", 'Der Hinweis ‚Willkommen! Sie chatten mit einer KI. Bitte warten.‘ ist veraltet.',
     'The notice ‘You’re chatting with an AI. Please wait.’ is outdated.', "The notice 'Hi!\nYou're chatting with an AI.\nPlease wait.' is outdated.",
     'Der Hinweis „Sie chatten mit einer KI.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
@@ -227,9 +223,6 @@ function zuegig(name, fn, grenzeMs = 1500) {
 test('Attribute: lange Leerraumfolgen kosten linearen Aufwand, Ergebnis unverändert', () => {
   const n = 1_500_000;
   const leer = ' '.repeat(n);
-  for (const s of ["'\\'", '`\\`', '"', '/*', '//', "s.src='//a", 'src ', '\\']) {
-    zuegig(`Skript ${s}`, () => erkenneChatDienste(seite({ html: `<script>${s.repeat(1_500_000 / s.length)}</script>` })), 3000);
-  }
   zuegig('nur Leerraum', () => assert.deepEqual({ ...attribute(leer) }, {}));
   zuegig('Name, Leerraum', () => assert.deepEqual({ ...attribute(` a${leer}b`) }, {}));
   zuegig('Gleichheitszeichen, Leerraum', () => assert.deepEqual({ ...attribute(` a=${leer}`) }, {}));
@@ -260,6 +253,12 @@ test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
   for (const teil of [', wie ', ' - a b', ': a b', ', was a b c', ' -', 'a ', ', ']) {
     const text = `KI-x ${teil.repeat(500_000 / teil.length)}?`;
     zuegig(teil, () => assert.notEqual(findeKiAngabe(text)?.klar, true, teil), 3000);
+  }
+  // Nie geschlossene Anführungszeichen vor langem Text
+  for (const auf of ["'", '‚', '‘', '„', '"', "' a'b"]) {
+    for (const teil of ['a', 'wort ', "a'b ", 'a\n']) {
+      zuegig(`offen ${auf}${teil}`, () => assert.equal(findeKiAngabe(`${auf}${teil.repeat(500_000 / teil.length)}`), null), 3000);
+    }
   }
   const liste = `KI-x ${'Ersatzfilter - Modell 10000 '.repeat(18_000)}– Fragen zur Verfügbarkeit?`;
   zuegig('Produktliste', () => assert.equal(findeKiAngabe(liste), null), 3000);
