@@ -167,8 +167,11 @@ const HINWEISE = [
 const KI_WORT = new RegExp(KI, 'iu');
 // Jede Verneinung im Satz macht die Angabe unklar, egal worauf sie sich bezieht. Einzige Ausnahme ist die
 // übliche Formel „nicht mit einem Menschen, sondern mit einer KI“.
-const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
-const KEIN_MENSCH = /(?<![\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?)|not (?:\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?)(?=,? (?:sondern|but) )/giu;
+const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?|erlei)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
+const KEIN_MENSCH = /(?<![\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern mit |not (?:\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but (?:with |to )?)(?=(?:einer|einem|unserer|unserem|an|our) )/giu;
+// Punkte in Abkürzungen beenden keinen Satz. Sie werden zum Trennen ersetzt und im Zitat wiederhergestellt.
+const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|usw|etc|e\. ?g|i\. ?e)\./giu;
+const PUNKT = '\u2024';
 const istVerneint = (satz) => VERNEINUNG.test(satz.replace(KEIN_MENSCH, ''));
 
 const GANZ = 400;
@@ -190,14 +193,15 @@ function auszug(satz, start, ende) {
  * nicht klar: Was gemeint ist, lässt sich an Wörtern nicht sicher ablesen, das entscheidet der Leser.
  */
 export function findeKiAngabe(text) {
-  const saetze = normalisiereText(text).replace(/[’‘]/g, "'").match(/[^.!?\n]+[.!?]*/g) || [];
+  const saetze = normalisiereText(text).replace(/[’‘]/g, "'")
+    .replace(ABKUERZUNG, (m) => m.replaceAll('.', PUNKT)).match(/[^.!?\n]+[.!?]*/g) || [];
   let unklar = null;
   for (const satz of saetze) {
     if (!KI_WORT.test(satz)) continue;
     const klar = !/\?[.!?]*$/.test(satz) && !istVerneint(satz);
     for (const re of HINWEISE) {
       for (const m of satz.matchAll(re)) {
-        const angabe = { klar, satz: auszug(satz, m.index, m.index + m[0].length) };
+        const angabe = { klar, satz: auszug(satz, m.index, m.index + m[0].length).replaceAll(PUNKT, '.') };
         if (klar) return angabe;
         unklar ??= angabe;
       }
@@ -217,7 +221,10 @@ export function pruefeKiChat(seite) {
   const dienste = erkenneChatDienste(seite);
   if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');
   const angabe = findeKiAngabe(seite.textVoll ?? seite.text);
-  if (angabe?.klar) return ok(ID, BEREICH, 'KI-Hinweis im sichtbaren Text der Startseite gefunden');
+  if (angabe?.klar) {
+    return ok(ID, BEREICH, 'KI-Hinweis im sichtbaren Text der Startseite gefunden',
+      `Auf Ihrer Startseite hat der Check ${dienste.join(', ')} erkannt und im sichtbaren Text den Hinweis „${angabe.satz}“ gefunden. Der Check kann nicht beurteilen, ob die Angabe auf diesen Chat zutrifft.`);
+  }
   if (angabe) {
     return befund({
       id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
