@@ -3,7 +3,6 @@
 import { befund, ok, nichtPruefbar } from '../befund.js';
 import { istAbfrageText, abfrageGrund } from '../abfrage.js';
 import { normalisiereText } from '../text.js';
-import { attribute } from './wordpress.js';
 
 const ID = 'ki-chat-hinweis';
 const BEREICH = 'recht';
@@ -44,68 +43,16 @@ const DIENSTE = [
   { name: 'Landbot', host: /^cdn\.landbot\.io$/, pfad: /^\/landbot-3\// },
 ];
 
-/** Position des „>“, das ein Element schließt; „>“ in Anführungszeichen zählt nicht. -1, wenn es fehlt. */
-function tagEnde(quelle, ab) {
-  const zeichen = /["'>]/g;
-  zeichen.lastIndex = ab;
-  for (let m; (m = zeichen.exec(quelle));) {
-    if (m[0] === '>') return m.index;
-    const zu = quelle.indexOf(m[0], m.index + 1);
-    if (zu < 0) return -1;
-    zeichen.lastIndex = zu + 1;
-  }
-  return -1;
-}
-
-/**
- * Adressen aus Skripten und Rahmen im HTML, auch aus zurückgehaltenen (data-src), die erst nach
- * einer Einwilligung laden. Links, Texte, Kommentare, Skripttext und Inhalte, die der Browser nicht
- * ausführt (template, noscript), zählen nicht. Was ein Skript nachlädt, zeigen die beobachteten Anfragen. Läuft einmal in Dokumentreihenfolge durch, ohne
- * zurückzuspringen: Der Aufwand bleibt auch bei präparierten Seiten linear.
- */
-function adressenImHtml(html) {
-  const adressen = [];
-  const quelle = String(html ?? '');
-  const anfang = /<!--|<(\/?)(template|script|iframe|noscript|style|textarea|title|xmp|noembed|noframes)(?=[\s/>])/gi;
-  let vorlagen = 0; // Tiefe der offenen template-Elemente
-  for (let m; (m = anfang.exec(quelle));) {
-    if (!m[2]) {
-      const zu = quelle.indexOf('-->', m.index + 4);
-      if (zu < 0) break;
-      anfang.lastIndex = zu + 3;
-      continue;
-    }
-    const element = m[2].toLowerCase();
-    if (m[1]) {
-      if (element === 'template' && vorlagen) vorlagen--;
-      continue;
-    }
-    const tagStart = anfang.lastIndex;
-    const tagZu = tagEnde(quelle, tagStart);
-    if (tagZu < 0) break;
-    anfang.lastIndex = tagZu + 1;
-    if (element === 'template') { vorlagen++; continue; }
-
-    // Der Inhalt der übrigen Elemente ist reiner Text bis zum schließenden Element.
-    const schluss = new RegExp(`</${element}(?=[\\s/>])`, 'gi');
-    schluss.lastIndex = tagZu + 1;
-    const ende = schluss.exec(quelle)?.index ?? quelle.length;
-    anfang.lastIndex = ende;
-    if (vorlagen || (element !== 'script' && element !== 'iframe')) continue;
-
-    const a = attribute(quelle.slice(tagStart, tagZu));
-    for (const [name, wert] of Object.entries(a)) if (name === 'src' || name === 'data-src') adressen.push(wert);
-  }
-  return adressen;
-}
-
 // Ein Chat kommt als Skript oder als Rahmen (document); Bilder und andere Dateien zählen nicht.
 const CHAT_TYPEN = new Set(['script', 'document']);
 
-/** Namen der erkannten Chat-Dienste, jeder einmal, in fester Reihenfolge. */
-export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = {}) {
+/**
+ * Namen der erkannten Chat-Dienste, jeder einmal, in fester Reihenfolge. Grundlage sind die beobachteten Anfragen
+ * und die Einbindungen, die der Browser im fertigen Dokument kennt (sammleEinbindungen in browser.js).
+ */
+export function erkenneChatDienste({ einbindungen = [], anfragen = [], skripte = [] } = {}) {
   const gefunden = new Set();
-  for (const adresse of [...anfragen.filter((a) => CHAT_TYPEN.has(a.typ)).map((a) => a.url), ...skripte, ...adressenImHtml(html)]) {
+  for (const adresse of [...anfragen.filter((a) => CHAT_TYPEN.has(a.typ)).map((a) => a.url), ...skripte, ...einbindungen]) {
     if (!URL.canParse(adresse, 'https://seite.invalid/')) continue; // ohne teure Ausnahme je Adresse
     const url = new URL(adresse, 'https://seite.invalid/');
     if (!['http:', 'https:'].includes(url.protocol)) continue;

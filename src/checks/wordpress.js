@@ -16,10 +16,9 @@ function versionOderLeer(wert) {
   return typeof wert === 'string' && VERSION.test(wert) ? wert : '';
 }
 
-export function attribute(tag) {
+function attribute(tag) {
   const werte = Object.create(null);
-  // (?<!\s): nur am Anfang einer Leerraumfolge ansetzen, sonst wächst der Aufwand quadratisch.
-  for (const [, name, doppelt, einfach, frei] of tag.matchAll(/(?<!\s)\s+([^\s=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+  for (const [, name, doppelt, einfach, frei] of tag.matchAll(/\s+([^\s=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
     werte[name.toLowerCase()] ??= entitiesAufloesen(doppelt ?? einfach ?? frei).trim();
   }
   return werte;

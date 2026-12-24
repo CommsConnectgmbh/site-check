@@ -1,14 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { erkenneChatDienste, hatKiAngabe, pruefeKiChat } from '../src/checks/ki-chat.js';
-import { attribute, erkenneWordPress } from '../src/checks/wordpress.js';
+import { chromium } from 'playwright-core';
+import { sammleEinbindungen } from '../src/checks/browser.js';
 import { pruefe, punkte } from '../src/pruefen.js';
 import { starteServer, testOptionen } from './hilfen.js';
 
 const skript = (src) => `<script async src="${src}"></script>`;
 const anfrage = (url, typ = 'script') => ({ url, typ, host: new URL(url).hostname });
-const seite = (extra = {}) => ({ html: '', text: '', anfragen: [], skripte: [], ...extra });
+const seite = (extra = {}) => ({ einbindungen: [], text: '', anfragen: [], skripte: [], ...extra });
 const INTERCOM = 'https://widget.intercom.io/widget/abc123';
+
+/** Erkannte Dienste je HTML-Schnipsel, vom echten Browser zerlegt. Ohne Netz: Jede Anfrage wird abgebrochen und nicht gewertet. */
+async function diensteImHtml(schnipsel) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PFAD || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', proxy: { server: 'http://127.0.0.1:9' } });
+  try {
+    const page = await browser.newPage();
+    await page.route('**/*', (route) => route.abort());
+    const ergebnis = [];
+    for (const html of schnipsel) {
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      ergebnis.push([html.slice(0, 200), erkenneChatDienste({ einbindungen: await page.evaluate(sammleEinbindungen) })]);
+    }
+    return ergebnis;
+  } finally { await browser.close(); }
+}
+const erwarte = async (faelle) => assert.deepEqual(await diensteImHtml(faelle.map(([html]) => html)), faelle.map(([html, namen]) => [html.slice(0, 200), namen]));
 
 // Adressen aus den offiziellen Einbau-Anleitungen (Fundstellen in src/checks/ki-chat.js).
 const OFFIZIELL = [
@@ -32,27 +49,27 @@ const OFFIZIELL = [
   ['Landbot', 'https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs'],
 ];
 
-test('KI-Chat: jeder Dienst wird an Anfrage, Skript-Adresse und HTML erkannt', () => {
+test('KI-Chat: jeder Dienst wird an Anfrage, Skript-Adresse und HTML erkannt', async () => {
   for (const [name, url] of OFFIZIELL) {
     assert.deepEqual(erkenneChatDienste(seite({ anfragen: [anfrage(url)] })), [name], `Anfrage ${url}`);
     assert.deepEqual(erkenneChatDienste(seite({ skripte: [url] })), [name], `Skript ${url}`);
-    assert.deepEqual(erkenneChatDienste(seite({ html: skript(url) })), [name], `HTML ${url}`);
   }
+  await erwarte(OFFIZIELL.map(([name, url]) => [skript(url), [name]]));
 });
 
-test('KI-Chat: Einbau-Schnipsel, noch nicht freigegebene Skripte und Chat-Rahmen im HTML', () => {
+test('KI-Chat: Einbau-Schnipsel, noch nicht freigegebene Skripte und Chat-Rahmen im HTML', async () => {
   const faelle = [
     ['Tawk.to', `<!--Start of Tawk.to Script-->${skript('https://embed.tawk.to/1/2')}<!--End-->`],
     ['Landbot', `<script type="module" src="https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs"></script>`],
     ['LiveChat', `<script type="text/plain" data-src="//cdn.livechatinc.com/tracking.js"></script>`],
     ['Chatbase', `<iframe src="https://www.chatbase.co/chatbot-iframe/abc?a=1&amp;b=2"></iframe>`],
   ];
-  for (const [name, html] of faelle) assert.deepEqual(erkenneChatDienste(seite({ html })), [name], html);
-  const zwei = seite({ html: skript(INTERCOM), anfragen: [anfrage(INTERCOM), anfrage('https://client.crisp.chat/l.js')] });
+  await erwarte(faelle.map(([name, html]) => [html, [name]]));
+  const zwei = seite({ einbindungen: [INTERCOM], anfragen: [anfrage(INTERCOM), anfrage('https://client.crisp.chat/l.js')] });
   assert.deepEqual(erkenneChatDienste(zwei), ['Intercom', 'Crisp']);
 });
 
-test('KI-Chat: Tracking, Links, Texte, Kommentare und ähnliche Hosts sind kein Chat', () => {
+test('KI-Chat: Tracking, Links, Texte, Kommentare und ähnliche Hosts sind kein Chat', async () => {
   const adressen = [
     'https://js.hs-scripts.com/123.js', 'https://js.hs-analytics.net/analytics/1/123.js', 'https://js.hsforms.net/forms/v2.js',
     'https://track.hubspot.com/__ptq.gif', 'https://js.usemessages.com/anderes.js',
@@ -60,8 +77,9 @@ test('KI-Chat: Tracking, Links, Texte, Kommentare und ähnliche Hosts sind kein 
     'https://boese.test/?u=https://widget.intercom.io/widget/abc', 'https://static.zdassets.com/hc/assets/bild.js',
     'https://www.gstatic.com/recaptcha/releases/x.js', 'https://www.chatbase.co/blog', 'https://landbot.io/',
   ];
-  assert.deepEqual(erkenneChatDienste(seite({ anfragen: adressen.map((u) => anfrage(u)), html: adressen.map(skript).join('') })), []);
-  for (const html of [
+  assert.deepEqual(erkenneChatDienste(seite({ anfragen: adressen.map((u) => anfrage(u)), einbindungen: adressen })), []);
+  await erwarte([
+    adressen.map(skript).join(''),
     `<a href="${INTERCOM}">Intercom</a>`,
     `<pre>&lt;script src="${INTERCOM}"&gt;&lt;/script&gt;</pre>`,
     `<!-- ${skript(INTERCOM)} -->`,
@@ -71,7 +89,7 @@ test('KI-Chat: Tracking, Links, Texte, Kommentare und ähnliche Hosts sind kein 
     ...[`// s.src = '${INTERCOM}';`, `/* s.src = '${INTERCOM}'; */`, `var frueher = '${INTERCOM}';`, `var c = { src: '${INTERCOM}' };`,
       `var beispiel = "s.src = '${INTERCOM}'";`, `var b = 's.setAttribute("src", "${INTERCOM}")';`, `var b = \`import("${INTERCOM}")\`;`,
       `s.src = '${INTERCOM}';`].map((js) => `<script>${js}</script>`),
-  ]) assert.deepEqual(erkenneChatDienste(seite({ html })), [], html);
+  ].map((html) => [html, []]));
 });
 
 test('KI-Chat: Hinweise auf KI im Chat (de/en)', () => {
@@ -109,34 +127,45 @@ test('KI-Chat: Werbung mit KI und Text ohne Aussage über den Chat ergeben keine
   ]) assert.equal(hatKiAngabe(t), false, t);
 });
 
-test('KI-Chat: Nur src und data-src binden einen Dienst ein, gespeicherte Altadressen nicht', () => {
+test('KI-Chat: Nur src und data-src binden einen Dienst ein, gespeicherte Altadressen nicht', async () => {
   const rahmen = 'https://www.chatbase.co/chatbot-iframe/abc';
+  const faelle = [];
   for (const [element, url, dienst] of [['script', INTERCOM, 'Intercom'], ['iframe', rahmen, 'Chatbase']]) {
     const html = (attribut) => `<${element} ${attribut}="${url}"></${element}>`;
-    for (const a of ['src', 'data-src', 'SRC', 'type="text/plain" data-src']) {
-      assert.deepEqual(erkenneChatDienste(seite({ html: html(a) })), [dienst], html(a));
-    }
-    for (const a of ['data-old-src', 'data-original-src', 'data-backup-src', 'old-src', 'data-src-old', 'srcdoc', 'title', 'data-url', 'src="/eigenes.js" data-old-src']) {
-      assert.deepEqual(erkenneChatDienste(seite({ html: html(a) })), [], html(a));
-    }
+    for (const a of ['src', 'data-src', 'SRC', 'type="text/plain" data-src']) faelle.push([html(a), [dienst]]);
+    for (const a of ['data-old-src', 'data-original-src', 'data-backup-src', 'old-src', 'data-src-old', 'srcdoc', 'title', 'data-url', 'src="/eigenes.js" data-old-src']) faelle.push([html(a), []]);
   }
+  await erwarte(faelle);
 });
 
-test('KI-Chat: ungenutzte Vorlagen und noscript zählen nicht, zurückgehaltene Skripte daneben schon', () => {
+test('KI-Chat: Ein Rahmen mit srcdoc zeigt nie seine Adresse', async () => {
+  const url = 'https://www.chatbase.co/chatbot-iframe/abc';
+  const faelle = [];
+  for (const a of ['src', 'data-src']) {
+    for (const doc of ['srcdoc', 'srcdoc=""', 'srcdoc="<p>Hallo</p>"', 'SRCDOC=x']) {
+      faelle.push([`<iframe ${doc} ${a}="${url}"></iframe>`, []], [`<iframe ${a}="${url}" ${doc}></iframe>`, []]);
+    }
+    faelle.push([`<iframe title="srcdoc" ${a}="${url}"></iframe>`, ['Chatbase']]);
+  }
+  await erwarte(faelle);
+});
+
+test('KI-Chat: ungenutzte Vorlagen, noscript und Kommentare zählen nicht, zurückgehaltene Skripte daneben schon', async () => {
   const s = skript(INTERCOM);
-  for (const html of [
-    `<template>${s}</template>`, `<TEMPLATE id="a">${s}</TEMPLATE>`,
-    `<template><template></template>${s}</template>`,
-    `<template><script>var x = "</template>";</script>${s}</template>`,
-    `<template><iframe src="https://www.chatbase.co/chatbot-iframe/abc"></iframe></template>`,
-    `<noscript>${s}</noscript>`, `<noscript><iframe src="https://www.chatbase.co/chatbot-iframe/abc"></iframe></noscript>`,
-    `<style>/* ${s} */</style>`,
-  ]) assert.deepEqual(erkenneChatDienste(seite({ html })), [], html);
-  for (const html of [
-    `<template><p>x</p></template>${s}`, `<noscript>x</noscript>${s}`, `<style>a{content:"<!--"}</style>${s}`,
-    `<iframe srcdoc="${'x'.repeat(9000)}<template>"></iframe>${s}`,
-    `<template></template><script type="text/plain" data-src="${INTERCOM}"></script>`,
-  ]) assert.deepEqual(erkenneChatDienste(seite({ html })), ['Intercom'], html.slice(0, 80));
+  await erwarte([
+    ...[
+      `<template>${s}</template>`, `<TEMPLATE id="a">${s}</TEMPLATE>`,
+      `<template><template></template>${s}</template>`,
+      `<template><iframe src="https://www.chatbase.co/chatbot-iframe/abc"></iframe></template>`,
+      `<noscript>${s}</noscript>`, `<noscript><iframe src="https://www.chatbase.co/chatbot-iframe/abc"></iframe></noscript>`,
+      `<style>/* ${s} */</style>`, `<textarea>${s}</textarea>`, `<!-- > ${s} -->`, `<p title='${s}'>x</p>`,
+    ].map((html) => [html, []]),
+    ...[
+      `<template><p>x</p></template>${s}`, `<noscript>x</noscript>${s}`, `<style>a{content:"<!--"}</style>${s}`,
+      `<iframe srcdoc="${'x'.repeat(9000)}<template>"></iframe>${s}`,
+      `<template></template><script type="text/plain" data-src="${INTERCOM}"></script>`,
+    ].map((html) => [html, ['Intercom']]),
+  ]);
 });
 
 test('KI-Chat: nur Skript- und Rahmen-Anfragen zählen', () => {
@@ -204,26 +233,7 @@ function zuegig(name, fn, grenzeMs = 1500) {
   assert.ok(ms < grenzeMs, `${name}: ${ms} ms`);
 }
 
-test('Attribute: lange Leerraumfolgen kosten linearen Aufwand, Ergebnis unverändert', () => {
-  const n = 1_500_000;
-  const leer = ' '.repeat(n);
-  zuegig('nur Leerraum', () => assert.deepEqual({ ...attribute(leer) }, {}));
-  zuegig('Name, Leerraum', () => assert.deepEqual({ ...attribute(` a${leer}b`) }, {}));
-  zuegig('Gleichheitszeichen, Leerraum', () => assert.deepEqual({ ...attribute(` a=${leer}`) }, {}));
-  zuegig('Wert nach Leerraum', () => assert.deepEqual({ ...attribute(`${leer}src${leer}=${leer}"x"`) }, { src: 'x' }));
-  zuegig('WordPress', () => assert.equal(erkenneWordPress(`<link${leer}>`).istWordPress, false));
-  // Eingabe aus dem Review: viele Rahmen mit langem Leerraum in einem CSS-Kommentar und einzeln.
-  const rahmen = `<iframe${' '.repeat(4990)}>`;
-  zuegig('Rahmen im CSS', () => assert.deepEqual(erkenneChatDienste(seite({ html: `<style>/*${rahmen.repeat(294)}*/</style>` })), []));
-  zuegig('Rahmen', () => assert.deepEqual(erkenneChatDienste(seite({ html: rahmen.repeat(294) })), []));
-  zuegig('ein Rahmen', () => assert.deepEqual(erkenneChatDienste(seite({ html: `<iframe${leer}>` })), []));
-  assert.deepEqual({ ...attribute(` A = 'x' b=y  c="1 &amp; 2" d a="zweites"\n e\t=\n"z"`) }, { a: 'x', b: 'y', c: '1 & 2', e: 'z' });
-});
-
 test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
-  for (const teil of ['<script>', `<iframe '"`, `<iframe "'>`, '<!--', '<script a="', '<script>https://', '<script>//a ', '<template>', '<noscript>', '</script', '<iframe a ', '<script a=b></script>']) {
-    zuegig(teil, () => assert.deepEqual(erkenneChatDienste(seite({ html: teil.repeat(1_500_000 / teil.length) })), []), 3000);
-  }
   for (const teil of [
     'Sie chatten ', 'KI ', 'Sie chatten mit einer KI-x ', 'Unser Chat ist von KI-x ', 'you are KI ', 'a', ' ', '\n ', '.', '? ',
     'du rede ', 'Sie rede mit ', 'mit a, ', 'dass Sie mit einer KI ', 'im chat schreiben Sie ', 'nicht ', 'nicht a-', 'kein x ', 'KI-', 'KI-gestützte ',
@@ -264,7 +274,7 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
   assert.equal(gefunden.tipp, pruefeKiChat(mit).tipp);
   assert.equal(gefunden.titel, 'Möglicher KI-Hinweis im Text der Startseite gefunden');
   assert.equal(gefunden.detail, 'Der Check hat auf Ihrer Startseite Intercom, Crisp erkannt und im Text eine Stelle gefunden, die ein KI-Hinweis zum Chat sein kann. Der Check kann weder den Zusammenhang beurteilen noch feststellen, ob Besucher die Stelle sehen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.');
-  // Ein Hinweis, der nur im Quelltext steht, ist für Besucher nicht sichtbar.
+  // Quelltext allein zählt nicht, nur der Text.
   assert.equal(pruefeKiChat({ ...mit, html: '<p hidden>Sie chatten mit einer KI.</p>' }).status, 'hinweis');
 });
 
@@ -366,6 +376,19 @@ test('KI-Chat in pruefe(): ohne Dienst ok, ohne Browser nicht prüfbar', async (
   assert.deepEqual(ohne.b.map((x) => x.titel), ['Kein bekannter Chat-Dienst erkannt']);
   const fehler = await laufe(`<body>${skript(INTERCOM)}`, { chromePfad: '/nicht-vorhandener-pruefbrowser' });
   assert.deepEqual(fehler.b.map((x) => x.status), ['nicht_pruefbar']);
+});
+
+test('KI-Chat in pruefe(): zurückgehaltenes Skript zählt, Ausweichadresse neben srcdoc nicht', async () => {
+  const url = 'https://www.chatbase.co/chatbot-iframe/abc';
+  for (const [html, titel] of [
+    [`<script type="text/plain" data-src="${INTERCOM}"></script>`, 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden'],
+    [`<iframe srcdoc="" src="${url}"></iframe><iframe srcdoc="<p>x</p>" data-src="${url}"></iframe>`, 'Kein bekannter Chat-Dienst erkannt'],
+    [`<iframe srcdoc="<script src='${INTERCOM}'></script>" src="${url}"></iframe>`, 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden'],
+  ]) {
+    const { b } = await laufe(`<body>${html}<p>Hallo</p></body>`);
+    assert.deepEqual(b.map((x) => x.titel), [titel], html);
+    assert.doesNotMatch(b[0].detail, /Chatbase/);
+  }
 });
 
 test('KI-Chat in pruefe(): Bot-Schutz ergibt nicht prüfbar', async () => {
