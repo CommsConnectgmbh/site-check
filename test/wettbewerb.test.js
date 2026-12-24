@@ -191,6 +191,7 @@ test('ladeSeite: Auswerten verändert die fremde Seite nicht und löst keine Anf
 
 test('ladeSeite: Auswahlpunkte in Sonderfällen, Wortgrenzen und Treffer daneben bleiben erhalten', async () => {
   const LISTE = '<select><option>Bitte wählen</option><option>Vertrag widerrufen</option><option>klimaneutral</option></select>';
+  const NEBEN_BODY = `<script>const d = document.createElement('div'); d.innerHTML = '${LISTE}'; document.documentElement.append(d);</script>`;
   const NAMEN = ['matches', 'checkVisibility', 'childNodes', 'firstElementChild', 'parentElement', 'innerText', 'textContent', 'querySelector', 'getClientRects', 'style'];
   const faelle = {
     // Von einem Skript tief verschachtelt, der Treffer steht nur in der Liste oder auch daneben.
@@ -201,6 +202,9 @@ test('ladeSeite: Auswahlpunkte in Sonderfällen, Wortgrenzen und Treffer daneben
     umbruch: ['<p>klima<br style="display:none">neutral, <span style="display:inline-block">umwelt</span><b>freundlich</b></p><p>Vertrag <i>wider</i>rufen</p><select><option>x</option></select>', ['umweltfreundlich', 'klimaneutral'], true],
     doppelt: [`${LISTE}<p>klimaneutral</p><p>Vertrag widerrufen</p>${LISTE}`, ['klimaneutral'], true],
     versteckt: [`<div style="display:none">${LISTE}</div><div style="visibility:hidden">${LISTE}</div><details>${LISTE}</details><p>klimaneutral</p><p>Vertrag widerrufen</p>`, ['klimaneutral'], true],
+    // Ein Skript hängt eine sichtbare Liste neben den body: Sie gehört nicht zu dessen Text und darf dort nichts abziehen.
+    nebenBody: [`<p>klimaneutral</p><p>Vertrag widerrufen</p>${NEBEN_BODY}`, ['klimaneutral'], true],
+    nurNebenBody: [`<p>Hallo</p>${LISTE}${NEBEN_BODY}`, [], false],
     mehrfach: [LISTE.replace('<select', '<select multiple').replace('<option>klima', '<optgroup label="klimapositiv"><option selected>  klima&shy;'), [], false],
   };
   const server = await starteServer((req, res, { pfad }) => { res.writeHead(200, kopf); res.end(`<!doctype html><body>${faelle[pfad.slice(1)]?.[0] ?? ''}</body>`); });

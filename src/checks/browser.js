@@ -168,7 +168,7 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       const zeilen = ganz.split('\n');
       const uebrig = new Map();
       const zaehle = (z, n) => uebrig.set(z.trim(), (uebrig.get(z.trim()) ?? 0) + n);
-      const listen = [...document.querySelectorAll('select')].filter((l) => l.checkVisibility({ visibilityProperty: true }));
+      const listen = [...(document.body?.querySelectorAll('select') ?? [])].filter((l) => l.checkVisibility({ visibilityProperty: true }));
       if (listen.length) for (const z of zeilen) zaehle(z, 1);
       for (const l of listen) for (const z of l.innerText.split('\n')) zaehle(z, -1);
       const bleibt = (z) => { const da = uebrig.get(z.trim()) > 0; if (da) zaehle(z, -1); return da ? z : ''; };
