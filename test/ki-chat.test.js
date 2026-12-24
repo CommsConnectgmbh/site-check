@@ -149,6 +149,8 @@ test('KI-Chat: Eine Anschlussfrage entwertet die Aussage davor nicht', () => {
     'Frage: Sie chatten mit einer KI?', 'You are chatting with an AI, right?',
     'Sie chatten mit einer KI – oder etwa nicht?', 'Sie chatten mit einer KI – stimmt das so?',
     'Chatten Sie mit einer KI – was ist besser?', 'Warum chatten Sie mit einer KI – was bringt das?',
+    'Sie chatten mit einer KI – ist das wirklich so?', 'Sie chatten mit einer KI – woher wissen Sie das?',
+    'Sie chatten mit einer KI: Was bedeutet das?', 'You are chatting with an AI — is that true?',
     'Is it safe to chat with an AI assistant — what happens to my data?', 'Can I talk to an AI agent - how does it work?',
     'Ist es sicher, wenn Sie mit einer KI chatten – was passiert mit den Daten?', 'Datenschutz: Is it safe to chat with an AI assistant — what happens?',
     'Lieber mit Menschen sprechen oder chatte mit einem KI-Assistenten – was passt besser?',
@@ -160,12 +162,14 @@ test('KI-Chat: Eine Verneinung zählt nur, wenn sie die Aussage über den Chat b
     'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', 'Kein KI-System ist unfehlbar, Sie chatten mit einer KI.',
     'You are chatting with an AI, and no AI is perfect.', 'Unser Chat nutzt KI, nicht jede Antwort stimmt.',
     'Unser Chat nutzt KI nicht nur nachts.', 'Unser Chat nutzt KI nicht ausschließlich für Standardfragen.',
-    'Unser Chat nutzt KI nicht immer fehlerfrei.', 'Unser Chat nutzt KI nicht für alle Fragen.',
+    'Unser Chat nutzt KI nicht nur nachts, sondern auch am Tag.', 'Unser Chat nutzt KI nicht immer fehlerfrei.', 'Unser Chat nutzt KI nicht für alle Fragen.',
   ]) assert.equal(hatKiChatHinweis(t), true, t);
   for (const t of [
     'Sie chatten bei uns nie mit einer KI, denn kein KI-System ist unfehlbar.', 'Never chat with our AI assistant.',
     'Unser Chat nutzt KI nicht.', 'Unser Chat verwendet KI niemals.', 'Unser Chat nutzt KI nicht, hier schreiben Menschen.',
     'Unser Chat nutzt KI nicht mehr.', 'Unser Chat nutzt KI nicht für Antworten.', 'Unser Chat nutzt KI nicht im Kundengespräch.',
+    'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.',
+    'Unser Chat nutzt KI nicht nur ungern, sondern gar nicht.', 'Unser Chat nutzt KI nicht nur selten, sondern nie.',
   ]) assert.equal(hatKiChatHinweis(t), false, t);
 });
 

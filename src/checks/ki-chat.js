@@ -171,28 +171,33 @@ const VERNEINT = new RegExp(
 // „Unser Chat nutzt KI nicht“, aber nicht „… nicht nur nachts“ oder „… nicht ausschließlich für …“:
 // Diese Wörter schränken nur ein. Alles andere nach „nicht“ gilt im Zweifel als Verneinung.
 const DANACH_VERNEINT = /^ (?:nicht|nie|niemals)(?![\p{L}-])(?! (?:nur|mit|ausschließlich|alleine?|immer|überall|ständig|durchgehend|(?:für|bei|in) (?:alle|jede)[mnrs]?)(?![\p{L}-]))/iu;
+// „… nicht nur selten, sondern gar nicht“ hebt die Einschränkung wieder auf.
+const DOCH_VERNEINT = /[ ](?:(?:gar|überhaupt) nicht|sondern (?:[\p{L}-]+ ){0,6}(?:nicht|nie|niemals))(?![\p{L}-])(?! nur )/iu;
 const DAVOR = 80;
 
 /** Verneint ist eine Aussage nur durch Wörter in ihr selbst oder im selben Satzteil direkt daneben. */
 function istVerneint(satz, start, ende) {
   const davor = satz.slice(Math.max(0, start - DAVOR), start).split(/[,;:–—()]/).at(-1);
-  return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 40));
+  return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 40))
+    || (/^ (?:nicht|nie|niemals) /iu.test(satz.slice(ende, ende + 10)) && DOCH_VERNEINT.test(satz.slice(ende, ende + 200)));
 }
 
-// Anschlussfrage: „… mit einer KI – möchten Sie fortfahren?“. Nachgeschobenes wie „…, oder?“ oder
-// „… – stimmt das?“ macht dagegen den ganzen Satz zur Frage.
-const FRAGEBEGINN = '(?:(?:möchten|wollen|können|dürfen|sollen|haben|brauchen) (?:Sie|wir)|(?:möchtest|willst|kannst|hast|brauchst) du|wie|was|wo|womit|wobei|how|what|would|do|can|may) ';
-const TRENNER = new RegExp(`[;:–—]| -(?= )|,(?= ${FRAGEBEGINN})`, 'giu');
-const NACHGESCHOBEN = /^(?:oder|richtig|stimmt|korrekt|nicht|wirklich|or|right|correct|really)(?![\p{L}-])/iu;
+// Anschlussfrage: „… mit einer KI – möchten Sie fortfahren?“. Nur übliche Servicefragen trennen die
+// Aussage davor ab. Jede andere Frage („…, oder?“, „… – ist das so?“) macht den ganzen Satz zur Frage.
+const SERVICEFRAGE = `(?:${[
+  '(?:möchten|wollen|haben|brauchen) Sie', '(?:möchtest|willst|hast|brauchst) du',
+  '(?:wie|was|womit|wobei|wo) (?:kann|können|darf|dürfen) (?:ich|wir)',
+  '(?:was|womit) (?:möchten|wollen|brauchen|suchen) Sie', '(?:was|womit) (?:möchtest|willst|brauchst|suchst) du',
+  '(?:how|what) (?:can|may) (?:I|we)', 'what (?:would|do) you (?:like|want|need)', 'would you like', 'do you (?:have|want|need)', '(?:can|may) (?:I|we) help',
+].join('|')})(?![\\p{L}-])`;
+const TRENNER = new RegExp(`(?:[;:–—]| -|,) ?(?=${SERVICEFRAGE})`, 'giu');
 // „Chatten Sie mit einer KI – was ist besser?“, „Is it safe …“: Schon der erste Teil fragt.
 const FRAGT_SELBST = /^[^\p{L}]*(?:(?:wer|wie|was|wo|wann|warum|wieso|weshalb|womit|ob|ist|sind|kann|darf|who|how|what|why|when|where|if|is|are|do|does|can|should) |\p{L}+ (?:Sie|du|ihr|ich|wir|you|I|we) )/iu;
 
 /** Bei einer Frage der Teil vor der Anschlussfrage, sonst ''. */
 function aussageVorFrage(satz) {
   const trenner = [...satz.matchAll(TRENNER)].at(-1);
-  if (!trenner || FRAGT_SELBST.test(satz)) return '';
-  const frage = satz.slice(trenner.index + trenner[0].length).trim();
-  return NACHGESCHOBEN.test(frage) || frage.split(' ').length < 3 ? '' : satz.slice(0, trenner.index);
+  return !trenner || FRAGT_SELBST.test(satz) ? '' : satz.slice(0, trenner.index);
 }
 
 /** true, wenn vor der Stelle kein Wort desselben Satzteils steht. */
