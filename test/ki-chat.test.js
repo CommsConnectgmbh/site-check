@@ -50,6 +50,13 @@ test('KI-Chat: Einbau-Schnipsel, noch nicht freigegebene Skripte und Chat-Rahmen
     ['LiveChat', `<script type="text/plain" data-src="//cdn.livechatinc.com/tracking.js"></script>`],
     ['Chatbase', `<iframe src="https://www.chatbase.co/chatbot-iframe/abc?a=1&amp;b=2"></iframe>`],
   ];
+  faelle.push(
+    ['Intercom', `<script>s.setAttribute('src', 'https://widget.intercom.io/widget/abc');</script>`],
+    ['Landbot', `<script type="module">import Landbot from 'https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs';</script>`],
+    ['Landbot', '<script>import(`https://cdn.landbot.io/landbot-3/landbot-3.0.0.mjs`)</script>'],
+    ['Crisp', `<script>// Chat laden\nvar u = 'https://a.test/x'; /* Crisp */ s.src = "https://client.crisp.chat/l.js"; // Ende</script>`],
+    ['Crisp', `<script type="text/plain">d.write('<script src="https://client.crisp.chat/l.js"><\\/script>')</script>`],
+  );
   for (const [name, html] of faelle) assert.deepEqual(erkenneChatDienste(seite({ html })), [name], html);
   const zwei = seite({ html: skript(INTERCOM), anfragen: [anfrage(INTERCOM), anfrage('https://client.crisp.chat/l.js')] });
   assert.deepEqual(erkenneChatDienste(zwei), ['Intercom', 'Crisp']);
@@ -70,6 +77,10 @@ test('KI-Chat: Tracking, Links, Texte, Kommentare und ähnliche Hosts sind kein 
     `<!-- ${skript(INTERCOM)} -->`,
     `<script type="application/ld+json">{"url":"${INTERCOM}"}</script>`,
     `<script type="application/json">{"text":"${INTERCOM}"}</script>`,
+    // Stillgelegter Code und reine Zeichenketten binden nichts ein.
+    `<script>// s.src = '${INTERCOM}';\nvar a = 1;</script>`, `<script>/* s.src = '${INTERCOM}';\n */ var a = 1;</script>`,
+    `<script>var a = "x"; // import('${INTERCOM}')</script>`, `<script>var frueher = '${INTERCOM}';</script>`,
+    `<script>var csp = ["https://client.crisp.chat/l.js", "${INTERCOM}"];</script>`,
   ]) assert.deepEqual(erkenneChatDienste(seite({ html })), [], html);
 });
 
@@ -137,6 +148,8 @@ test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnun
     'Sie schreiben hier nicht mit einem Menschen, sondern mit einer KI.', 'You are not talking to a real person but to an AI.',
     'You are not talking to a human but an AI assistant.', 'You are not chatting with a real person, but our AI assistant.',
     'This chat uses AI: you are not talking to a human but an AI assistant.', 'You are not chatting with a person, but with our AI assistant.',
+    // Apostrophe sind keine Anführungszeichen.
+    "You're chatting with an AI. We're here to help.", "Our customers' favourite: you’re chatting with an AI system.", 'Zitat des Tages: „Guten Morgen!“\nSie chatten mit einer KI.',
     'Sie schreiben hier nicht mit einem Menschen, sondern mit der KI.', 'Sie chatten nicht mit einem Menschen, sondern mit unserem virtuellen KI-Assistenten.',
     'Sie chatten mit einer KI, z. B. zu Fragen rund um Ihre Bestellung.',
   ]) assert.equal(findeKiAngabe(t)?.klar, true, t);
@@ -163,6 +176,9 @@ test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet si
     'Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
     'Unser Chat nutzt KI für Fragen zu Versand, Rückgabe usw. ausschließlich in der Demo und niemals im Support.',
     'Our chat uses AI for questions about shipping, returns etc. only in the demo and never in support.',
+    'Vorschau (nur Demo): „Willkommen!\nSie chatten mit einer KI.\nAntworten können Fehler enthalten.“ Im Support antwortet unser Team.',
+    "Der Hinweis 'Sie chatten mit einer KI.' ist veraltet.", 'Der Hinweis ‚Willkommen! Sie chatten mit einer KI. Bitte warten.‘ ist veraltet.',
+    'The notice ‘You’re chatting with an AI. Please wait.’ is outdated.', "The notice 'Hi!\nYou're chatting with an AI.\nPlease wait.' is outdated.",
     'Der Hinweis „Sie chatten mit einer KI.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
     'Die Frage ‚Wer antwortet nachts?‘ ist schnell beantwortet: Sie chatten mit einer KI.',
     '‚Sie chatten mit einer KI?‘ fragen uns viele Besucher.', 'Der Hinweis „Sie chatten mit einer KI.“ ist veraltet.', 'The notice "You are chatting with an AI!" is outdated.',
@@ -211,6 +227,9 @@ function zuegig(name, fn, grenzeMs = 1500) {
 test('Attribute: lange Leerraumfolgen kosten linearen Aufwand, Ergebnis unverändert', () => {
   const n = 1_500_000;
   const leer = ' '.repeat(n);
+  for (const s of ["'\\'", '`\\`', '"', '/*', '//', "s.src='//a", 'src ', '\\']) {
+    zuegig(`Skript ${s}`, () => erkenneChatDienste(seite({ html: `<script>${s.repeat(1_500_000 / s.length)}</script>` })), 3000);
+  }
   zuegig('nur Leerraum', () => assert.deepEqual({ ...attribute(leer) }, {}));
   zuegig('Name, Leerraum', () => assert.deepEqual({ ...attribute(` a${leer}b`) }, {}));
   zuegig('Gleichheitszeichen, Leerraum', () => assert.deepEqual({ ...attribute(` a=${leer}`) }, {}));
@@ -232,7 +251,7 @@ test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
     'Sie chatten ', 'KI ', 'Sie chatten mit einer KI-x ', 'Unser Chat ist von KI-x ', 'you are KI ', 'a', ' ', '\n ', '.', '? ',
     'du rede ', 'Sie rede mit ', 'mit a, ', 'dass Sie mit einer KI ', 'im chat schreiben Sie ', 'nicht ', 'nicht a-', 'kein x ', 'KI-', 'KI-gestützte ',
     'Sie chatten nicht mit einer KI ', 'Sie chatten nicht mit einer KI, ', 'Unser Chat nutzt KI nicht ', 'you are a chatting with ', 'unser virtuelle ', 'unser a-', 'unser Chat ist eine von durch ',
-    'antworten im chat werden ', '."', '!?" ', "KI '", 'KI z. B. ', 'our AI chat can ', 'künstliche ', 'ich bin eine virtuelle ', '‘',
+    'antworten im chat werden ', '."', '!?" ', "KI '", 'KI z. B. ', 'our AI chat can ', "'", " '", '„', '„a ', "a' 'b ", '‚', 'künstliche ', 'ich bin eine virtuelle ', '‘',
   ]) {
     // Mit KI-Wort am Ende, damit auch die eigentlichen Muster laufen und nicht nur der Vorfilter.
     const text = `${teil.repeat(500_000 / teil.length)}ende KI-x`;

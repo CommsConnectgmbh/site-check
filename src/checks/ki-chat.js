@@ -57,6 +57,11 @@ function tagEnde(quelle, ab) {
   return -1;
 }
 
+// Kommentare in Skripten; Zeichenketten werden mitgelesen, damit „//“ in Adressen nicht als Kommentar gilt.
+const SKRIPT_TEILE = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:[^"\\\n]+|\\[\s\S])*"?|'(?:[^'\\\n]+|\\[\s\S])*'?|`(?:[^`\\]+|\\[\s\S])*`?/g;
+// Nur Stellen, die etwas einbinden: src = "…", src: "…", setAttribute('src', "…"), import "…", from "…", import("…")
+const EINBINDUNG = /(?:\bsrc["']?\s*[=:]\s*|\bsetAttribute\(\s*["']src["']\s*,\s*|\bimport\s*\(\s*|\b(?:import|from)\s*)["'`]((?:https?:)?\/\/[^\s"'`<>\\]+)/gi;
+
 /**
  * Adressen aus Skripten und Rahmen im HTML, auch aus zurückgehaltenen (data-src u. Ä.), die erst nach
  * einer Einwilligung laden. Links, Texte, Kommentare, reine Daten und Inhalte, die der Browser nicht
@@ -96,8 +101,8 @@ function adressenImHtml(html) {
     const a = attribute(quelle.slice(tagStart, tagZu));
     for (const [name, wert] of Object.entries(a)) if (/(^|-)src$/.test(name)) adressen.push(wert);
     if (element === 'script' && !/json/i.test(a.type || '')) {
-      const inhalt = quelle.slice(tagZu + 1, ende).replaceAll('\\/', '/');
-      for (const [adresse] of inhalt.matchAll(/(?:https?:)?\/\/[^\s"'`<>\\]+/gi)) adressen.push(adresse);
+      const inhalt = quelle.slice(tagZu + 1, ende).replace(SKRIPT_TEILE, (s) => (s[0] === '/' ? ' ' : s)).replaceAll('\\/', '/');
+      for (const [, adresse] of inhalt.matchAll(EINBINDUNG)) adressen.push(adresse);
     }
   }
   return adressen;
@@ -171,7 +176,11 @@ const KI_WORT = new RegExp(KI, 'iu');
 const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?|erlei)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
 const KEIN_MENSCH = new RegExp(
   `(?<![\\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern|not (?:\\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but) (?=${MIT_KI}|${ARTIKEL} ${ADJ}${KI_ANGABE})`, 'giu');
-const ZITAT = /["„“”«»]/;
+// Zitate dürfen über Zeilen gehen. Einfache Anführungszeichen zählen nur paarweise am Wortrand, sonst sind es
+// Apostrophe. Gefundene Zitate kommen auf eine Zeile und bekommen eine Marke, die im Auszug wieder entfällt.
+const MARKE = '\ue000';
+const ZITATE = /[„“"«»][^„“”"«»]{0,600}[“”"«»]|(?<![\p{L}\p{N}])['‚‘](?=[\p{L}\p{N}])(?:[^'‚‘’]|(?<=\p{L})['’](?=\p{L})){0,600}['‘’](?![\p{L}\p{N}])/gu;
+const ZITAT = /["„“”«»\ue000]/;
 // Satzzeichen in Abkürzungen und vor einem schließenden Anführungszeichen beenden keinen Satz. Sie werden
 // zum Trennen ersetzt und im Zitat wiederhergestellt.
 const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|e\. ?g|i\. ?e)\./giu;
@@ -180,7 +189,7 @@ const USW = /(?<![\p{L}\p{N}])(?:usw|etc)\.(?=[,;)]| \p{Ll})/gu;
 const VOR_ZITATENDE = /[.!?]{1,3}(?=["“”»'])/g;
 const ERSATZ = { '.': '\u2024', '!': '\ufe57', '?': '\ufe56' };
 const schuetze = (s) => s.replace(/[.!?]/g, (z) => ERSATZ[z]);
-const stelleHer = (s) => s.replaceAll(ERSATZ['.'], '.').replaceAll(ERSATZ['!'], '!').replaceAll(ERSATZ['?'], '?');
+const stelleHer = (s) => s.replaceAll(MARKE, '').replaceAll(ERSATZ['.'], '.').replaceAll(ERSATZ['!'], '!').replaceAll(ERSATZ['?'], '?');
 const istVerneint = (satz) => VERNEINUNG.test(satz.replace(KEIN_MENSCH, ''));
 
 const GANZ = 400;
@@ -202,7 +211,8 @@ function auszug(satz, start, ende) {
  * einem Zitat, ist sie nicht klar: Was gemeint ist, lässt sich an Wörtern nicht sicher ablesen, das entscheidet der Leser.
  */
 export function findeKiAngabe(text) {
-  const saetze = normalisiereText(text).replace(/[’‘]/g, "'")
+  const saetze = normalisiereText(text).replaceAll(MARKE, '')
+    .replace(ZITATE, (z) => MARKE + z.replaceAll('\n', ' ')).replace(/[’‘]/g, "'")
     .replace(ABKUERZUNG, schuetze).replace(USW, schuetze).replace(VOR_ZITATENDE, schuetze)
     // Ein Zitat kann mehrere Sätze umfassen und davor oder danach zurückgenommen werden: Absatz ganz lassen.
     .split('\n').flatMap((absatz) => (ZITAT.test(absatz) ? [absatz] : absatz.match(/[^.!?]+[.!?]*/g) || []));
