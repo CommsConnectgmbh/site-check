@@ -44,50 +44,74 @@ const DIENSTE = [
   { name: 'Landbot', host: /^cdn\.landbot\.io$/, pfad: /^\/landbot-3\// },
 ];
 
-const MAX_TAG = 5000;
+/** Position des „>“, das ein Element schließt; „>“ in Anführungszeichen zählt nicht. -1, wenn es fehlt. */
+function tagEnde(quelle, ab) {
+  const zeichen = /["'>]/g;
+  zeichen.lastIndex = ab;
+  for (let m; (m = zeichen.exec(quelle));) {
+    if (m[0] === '>') return m.index;
+    const zu = quelle.indexOf(m[0], m.index + 1);
+    if (zu < 0) return -1;
+    zeichen.lastIndex = zu + 1;
+  }
+  return -1;
+}
 
 /**
- * Adressen aus Skripten und Rahmen im HTML. Links, Texte, Kommentare und reine Daten zählen nicht.
- * Läuft einmal in Dokumentreihenfolge durch (linear, auch bei präparierten Seiten); so bleibt ein
- * auskommentiertes Skript außen vor.
+ * Adressen aus Skripten und Rahmen im HTML, auch aus zurückgehaltenen (data-src u. Ä.), die erst nach
+ * einer Einwilligung laden. Links, Texte, Kommentare, reine Daten und Inhalte, die der Browser nicht
+ * ausführt (template, noscript), zählen nicht. Läuft einmal in Dokumentreihenfolge durch, ohne
+ * zurückzuspringen: Der Aufwand bleibt auch bei präparierten Seiten linear.
  */
 function adressenImHtml(html) {
   const adressen = [];
   const quelle = String(html ?? '');
-  const anfang = /<!--|<(script|iframe)(?=[\s/>])/gi;
-  const skriptEnde = /<\/script\s*>/gi;
+  const anfang = /<!--|<(\/?)(template|script|iframe|noscript|style|textarea|title|xmp|noembed|noframes)(?=[\s/>])/gi;
+  let vorlagen = 0; // Tiefe der offenen template-Elemente
   for (let m; (m = anfang.exec(quelle));) {
-    if (!m[1]) {
+    if (!m[2]) {
       const zu = quelle.indexOf('-->', m.index + 4);
       if (zu < 0) break;
       anfang.lastIndex = zu + 3;
       continue;
     }
-    const tag = quelle.slice(anfang.lastIndex, anfang.lastIndex + MAX_TAG).match(/^((?:"[^"]*"|'[^']*'|[^"'<>])*)>/);
-    if (!tag) continue;
-    anfang.lastIndex += tag[0].length;
-    const a = attribute(tag[1]);
-    // Auch zurückgehaltene Adressen (data-src u. Ä.), die erst nach einer Einwilligung laden.
-    for (const [name, wert] of Object.entries(a)) if (/(^|-)src$/.test(name)) adressen.push(wert);
-    if (m[1].toLowerCase() !== 'script') continue;
-    skriptEnde.lastIndex = anfang.lastIndex;
-    const ende = skriptEnde.exec(quelle);
-    const inhalt = quelle.slice(anfang.lastIndex, ende ? ende.index : quelle.length);
-    if (!/json/i.test(a.type || '')) {
-      for (const [adresse] of inhalt.replaceAll('\\/', '/').matchAll(/(?:https?:)?\/\/[^\s"'`<>\\]+/gi)) adressen.push(adresse);
+    const element = m[2].toLowerCase();
+    if (m[1]) {
+      if (element === 'template' && vorlagen) vorlagen--;
+      continue;
     }
-    if (!ende) break;
-    anfang.lastIndex = skriptEnde.lastIndex;
+    const tagStart = anfang.lastIndex;
+    const tagZu = tagEnde(quelle, tagStart);
+    if (tagZu < 0) break;
+    anfang.lastIndex = tagZu + 1;
+    if (element === 'template') { vorlagen++; continue; }
+
+    // Der Inhalt der übrigen Elemente ist reiner Text bis zum schließenden Element.
+    const schluss = new RegExp(`</${element}(?=[\\s/>])`, 'gi');
+    schluss.lastIndex = tagZu + 1;
+    const ende = schluss.exec(quelle)?.index ?? quelle.length;
+    anfang.lastIndex = ende;
+    if (vorlagen || (element !== 'script' && element !== 'iframe')) continue;
+
+    const a = attribute(quelle.slice(tagStart, tagZu));
+    for (const [name, wert] of Object.entries(a)) if (/(^|-)src$/.test(name)) adressen.push(wert);
+    if (element === 'script' && !/json/i.test(a.type || '')) {
+      const inhalt = quelle.slice(tagZu + 1, ende).replaceAll('\\/', '/');
+      for (const [adresse] of inhalt.matchAll(/(?:https?:)?\/\/[^\s"'`<>\\]+/gi)) adressen.push(adresse);
+    }
   }
   return adressen;
 }
 
+// Ein Chat kommt als Skript oder als Rahmen (document); Bilder und andere Dateien zählen nicht.
+const CHAT_TYPEN = new Set(['script', 'document']);
+
 /** Namen der erkannten Chat-Dienste, jeder einmal, in fester Reihenfolge. */
 export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = {}) {
   const gefunden = new Set();
-  for (const adresse of [...anfragen.map((a) => a.url), ...skripte, ...adressenImHtml(html)]) {
-    let url;
-    try { url = new URL(adresse, 'https://seite.invalid/'); } catch { continue; }
+  for (const adresse of [...anfragen.filter((a) => CHAT_TYPEN.has(a.typ)).map((a) => a.url), ...skripte, ...adressenImHtml(html)]) {
+    if (!URL.canParse(adresse, 'https://seite.invalid/')) continue; // ohne teure Ausnahme je Adresse
+    const url = new URL(adresse, 'https://seite.invalid/');
     if (!['http:', 'https:'].includes(url.protocol)) continue;
     const dienst = DIENSTE.find((d) => d.host.test(url.hostname) && d.pfad.test(url.pathname));
     if (dienst) gefunden.add(dienst.name);
@@ -138,16 +162,28 @@ const HINWEISE = [
   `${VOR}(?:dies|das|this) (?:ist|is) (?:ein|an) ${ADJ}${KI_BOT}`,
   `${VOR}(?:unsere|diese|our) ${ADJ}${KI_ANGABE} (?:beantwortet|antwortet|answers)`,
   `${VOR}(?:unser|dieser|our|this) ${ADJ}${KI_BOT} (?:beantwortet|antwortet|answers|responds|(?:kann|can|may)\\b[^\\n]{0,30} (?:Fehler|irren|mistakes|errors))`,
-].map((muster) => new RegExp(muster, 'iu'));
+].map((muster) => new RegExp(muster, 'giu'));
 
 const KI_WORT = new RegExp(KI, 'iu');
 const VERNEINT = new RegExp(
   `${VOR}(?:(?:nicht|nie|niemals|not|never) (?:(?!but |sondern )[\\p{L}-]+ ){0,3}|(?:keine?[nmrs]?|ohne|no|without) (?:\\p{L}+ )?)${KI}`, 'iu');
 
-/** true, wenn ein Satz im sichtbaren Text auf KI im Chat, im Assistenten oder im Gespräch hinweist. */
+// „Unser Chat nutzt KI nicht“, aber nicht „nutzt KI nicht nur …“ oder „mit einer KI nicht mit …“
+const DANACH_VERNEINT = /^ (?:nicht|nie|niemals)(?![\p{L}-])(?! (?:nur|mit) )/iu;
+const DAVOR = 80;
+
+/** Verneint ist eine Aussage nur durch Wörter in ihr selbst oder im selben Satzteil direkt daneben. */
+function istVerneint(satz, start, ende) {
+  const davor = satz.slice(Math.max(0, start - DAVOR), start).split(/[,;:–—()]/).at(-1);
+  return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 20));
+}
+
+/** true, wenn eine Aussage im sichtbaren Text auf KI im Chat, im Assistenten oder im Gespräch hinweist. */
 export function hatKiChatHinweis(text) {
-  return normalisiereText(text).replace(/[’‘]/g, "'").split(/[.!?\n]+/)
-    .some((satz) => KI_WORT.test(satz) && !VERNEINT.test(satz) && HINWEISE.some((re) => re.test(satz)));
+  // Satzzeichen bleiben am Satz: Eine Frage („Sie chatten mit einer KI?“) ist keine Aussage.
+  const saetze = normalisiereText(text).replace(/[’‘]/g, "'").match(/[^.!?\n]+[.!?]*/g) || [];
+  return saetze.some((satz) => !/\?[.!?]*$/.test(satz) && KI_WORT.test(satz)
+    && HINWEISE.some((re) => [...satz.matchAll(re)].some((m) => !istVerneint(satz, m.index, m.index + m[0].length))));
 }
 
 export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT_TITEL, grund);
@@ -165,6 +201,6 @@ export function pruefeKiChat(seite) {
     id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
     detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im sichtbaren Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
-    tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 der KI-VO.',
+    tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.',
   });
 }

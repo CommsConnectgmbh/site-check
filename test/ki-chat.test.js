@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { erkenneChatDienste, hatKiChatHinweis, pruefeKiChat } from '../src/checks/ki-chat.js';
+import { attribute, erkenneWordPress } from '../src/checks/wordpress.js';
 import { pruefe, punkte } from '../src/pruefen.js';
 import { starteServer, testOptionen } from './hilfen.js';
 
@@ -103,15 +104,88 @@ test('KI-Chat: Werbung mit KI, Verneinungen und getrennte Fundstellen sind kein 
   ]) assert.equal(hatKiChatHinweis(t), false, t);
 });
 
+test('KI-Chat: ungenutzte Vorlagen und noscript zählen nicht, zurückgehaltene Skripte daneben schon', () => {
+  const s = skript(INTERCOM);
+  for (const html of [
+    `<template>${s}</template>`, `<TEMPLATE id="a">${s}</TEMPLATE>`,
+    `<template><template></template>${s}</template>`,
+    `<template><script>var x = "</template>";</script>${s}</template>`,
+    `<template><iframe src="https://www.chatbase.co/chatbot-iframe/abc"></iframe></template>`,
+    `<noscript>${s}</noscript>`, `<noscript><iframe src="https://www.chatbase.co/chatbot-iframe/abc"></iframe></noscript>`,
+    `<style>/* ${s} */</style>`,
+  ]) assert.deepEqual(erkenneChatDienste(seite({ html })), [], html);
+  for (const html of [
+    `<template><p>x</p></template>${s}`, `<noscript>x</noscript>${s}`, `<style>a{content:"<!--"}</style>${s}`,
+    `<iframe srcdoc="${'x'.repeat(9000)}<template>"></iframe>${s}`,
+    `<template></template><script type="text/plain" data-src="${INTERCOM}"></script>`,
+  ]) assert.deepEqual(erkenneChatDienste(seite({ html })), ['Intercom'], html.slice(0, 80));
+});
+
+test('KI-Chat: nur Skript- und Rahmen-Anfragen zählen', () => {
+  for (const typ of ['image', 'stylesheet', 'font', 'media', 'fetch', 'xhr', 'other']) {
+    assert.deepEqual(erkenneChatDienste(seite({ anfragen: [anfrage(INTERCOM, typ)] })), [], typ);
+  }
+  assert.deepEqual(erkenneChatDienste(seite({ anfragen: [anfrage('https://www.chatbase.co/chatbot-iframe/abc', 'document')] })), ['Chatbase']);
+});
+
+test('KI-Chat: Fragen sind kein Hinweis, eine Aussage danach schon', () => {
+  for (const t of [
+    'Sie chatten mit einer KI? Nein, hier antwortet ein Mensch.', 'Sie chatten mit einer KI?', 'Sie chatten mit einer KI ?!',
+    'You are chatting with an AI? No, a person replies.',
+  ]) assert.equal(hatKiChatHinweis(t), false, t);
+  assert.equal(hatKiChatHinweis('Wer antwortet mir? Sie chatten mit einer KI.'), true);
+});
+
+test('KI-Chat: Eine Verneinung zählt nur, wenn sie die Aussage über den Chat betrifft', () => {
+  for (const t of [
+    'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', 'Kein KI-System ist unfehlbar, Sie chatten mit einer KI.',
+    'You are chatting with an AI, and no AI is perfect.', 'Unser Chat nutzt KI, nicht jede Antwort stimmt.',
+    'Unser Chat nutzt KI nicht nur nachts.',
+  ]) assert.equal(hatKiChatHinweis(t), true, t);
+  for (const t of [
+    'Sie chatten bei uns nie mit einer KI, denn kein KI-System ist unfehlbar.', 'Never chat with our AI assistant.',
+    'Unser Chat nutzt KI nicht.', 'Unser Chat verwendet KI niemals.',
+  ]) assert.equal(hatKiChatHinweis(t), false, t);
+});
+
+/** Führt fn aus und verlangt, dass der Event-Loop dafür höchstens grenzeMs steht. */
+function zuegig(name, fn, grenzeMs = 1500) {
+  const beginn = performance.now();
+  fn();
+  const ms = Math.round(performance.now() - beginn);
+  assert.ok(ms < grenzeMs, `${name}: ${ms} ms`);
+}
+
+test('Attribute: lange Leerraumfolgen kosten linearen Aufwand, Ergebnis unverändert', () => {
+  const n = 1_500_000;
+  const leer = ' '.repeat(n);
+  zuegig('nur Leerraum', () => assert.deepEqual({ ...attribute(leer) }, {}));
+  zuegig('Name, Leerraum', () => assert.deepEqual({ ...attribute(` a${leer}b`) }, {}));
+  zuegig('Gleichheitszeichen, Leerraum', () => assert.deepEqual({ ...attribute(` a=${leer}`) }, {}));
+  zuegig('Wert nach Leerraum', () => assert.deepEqual({ ...attribute(`${leer}src${leer}=${leer}"x"`) }, { src: 'x' }));
+  zuegig('WordPress', () => assert.equal(erkenneWordPress(`<link${leer}>`).istWordPress, false));
+  // Eingabe aus dem Review: viele Rahmen mit langem Leerraum in einem CSS-Kommentar und einzeln.
+  const rahmen = `<iframe${' '.repeat(4990)}>`;
+  zuegig('Rahmen im CSS', () => assert.deepEqual(erkenneChatDienste(seite({ html: `<style>/*${rahmen.repeat(294)}*/</style>` })), []));
+  zuegig('Rahmen', () => assert.deepEqual(erkenneChatDienste(seite({ html: rahmen.repeat(294) })), []));
+  zuegig('ein Rahmen', () => assert.deepEqual(erkenneChatDienste(seite({ html: `<iframe${leer}>` })), []));
+  assert.deepEqual({ ...attribute(` A = 'x' b=y  c="1 &amp; 2" d a="zweites"\n e\t=\n"z"`) }, { a: 'x', b: 'y', c: '1 & 2', e: 'z' });
+});
+
 test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
-  const beginn = Date.now();
-  for (const teil of ['<script>', `<iframe '"`, '<!--', '<script a="', '<script>https://']) {
-    assert.deepEqual(erkenneChatDienste(seite({ html: teil.repeat(1_500_000 / teil.length) })), []);
+  for (const teil of ['<script>', `<iframe '"`, `<iframe "'>`, '<!--', '<script a="', '<script>https://', '<script>//a ', '<template>', '<noscript>', '</script', '<iframe a ', '<script a=b></script>']) {
+    zuegig(teil, () => assert.deepEqual(erkenneChatDienste(seite({ html: teil.repeat(1_500_000 / teil.length) })), []), 3000);
   }
-  for (const teil of ['Sie chatten ', 'KI ', 'Sie chatten mit einer KI-x ', 'Unser Chat ist von KI-x ', 'you are KI ', 'a']) {
-    assert.equal(hatKiChatHinweis(teil.repeat(500_000 / teil.length)), false);
+  for (const teil of [
+    'Sie chatten ', 'KI ', 'Sie chatten mit einer KI-x ', 'Unser Chat ist von KI-x ', 'you are KI ', 'a', ' ', '\n ', '.', '? ',
+    'du rede ', 'Sie rede mit ', 'mit a, ', 'dass Sie mit einer KI ', 'im chat schreiben Sie ', 'nicht ', 'nicht a-', 'kein x ', 'KI-', 'KI-gestützte ',
+    'Sie chatten nicht mit einer KI ', 'Sie chatten nicht mit einer KI, ', 'Unser Chat nutzt KI nicht ', 'you are a chatting with ', 'unser virtuelle ', 'unser a-', 'unser Chat ist eine von durch ',
+    'antworten im chat werden ', 'our AI chat can ', 'künstliche ', 'ich bin eine virtuelle ', '‘',
+  ]) {
+    // Mit KI-Wort am Ende, damit auch die eigentlichen Muster laufen und nicht nur der Vorfilter.
+    const text = `${teil.repeat(500_000 / teil.length)}ende KI-x`;
+    zuegig(teil, () => assert.equal(hatKiChatHinweis(text), false, teil), 3000);
   }
-  assert.ok(Date.now() - beginn < 5000, `${Date.now() - beginn} ms`);
 });
 
 test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
@@ -123,7 +197,7 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
     id: 'ki-chat-hinweis', bereich: 'recht', schwere: 'info', status: 'hinweis',
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
     detail: 'Der Check hat einen Chat-Dienst erkannt (Intercom, Crisp) und im sichtbaren Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.',
-    tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 der KI-VO.',
+    tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.',
   });
   const gefunden = pruefeKiChat({ ...mit, text: 'Sie chatten mit einer KI.' });
   assert.equal(gefunden.status, 'ok');
