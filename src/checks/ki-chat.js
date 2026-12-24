@@ -163,39 +163,41 @@ const HINWEISE = [
 ].map((muster) => new RegExp(muster, 'iu'));
 
 const KI_WORT = new RegExp(KI, 'iu');
-// Die Stelle erscheint im Bericht. Versehentlich veröffentlichte Zugangsdaten dürfen dort nicht noch einmal stehen:
-// Adressen, Parameter, Werte hinter Wörtern wie „Passwort“ und lange Zeichenfolgen, die kein normales Wort sind.
-const GEKUERZT = '[gekürzt]';
-const ADRESSE = /(?:https?:\/\/|www\.)\S+/giu;
-const PARAMETER = /[?&#][\w.-]{1,64}=\S*/gu;
-const BENANNT = /((?:pass(?:wor[dt]|phrase|code)|kennwort|zugangs(?:code|schlüssel|daten)|token|secret|geheimnis|api[- _]?(?:key|schlüssel)|\bpin)(?: (?:ist|lautet|is))?["']? ?[:=]? ?)["'„“]?[^\s"'„“”]+/giu;
-const LANGE_FOLGE = /[\p{L}\p{N}_+/=%~$@-]{20,}/gu;
-const istKeinWort = (s) => s.length >= 40 || /\p{N}/u.test(s) && /\p{L}/u.test(s) || (s.match(/\p{Ll}\p{Lu}/gu)?.length ?? 0) > 2;
+// Die Stelle erscheint im Bericht. Text der Seite kann versehentlich veröffentlichte Zugangsdaten enthalten,
+// deshalb werden nur Wörter aus dieser festen Liste gezeigt. Alles andere wird zu „…“.
+const ZEIGBAR = new Set(`
+  sie du ihr ich wir uns ihnen dir dich euch you i we i'm you're bin ist sind wird werden are is am will be dass hier gerade im in our the this
+  chatten chattest chattet chatte chatting kommunizieren kommunizierst kommuniziert communicating interagieren interagierst interagiert interacting
+  sprechen sprichst sprecht sprich speaking speak talking talk schreiben schreibst schreibt schreibe schreib messaging conversing
+  unterhalten unterhältst unterhaltet rede reden redest redet frage fragen frag ask antwortet antworten beantwortet beantworten answers responses replies responds
+  nutzt verwendet basiert läuft arbeitet hilft unterstützt berät uses runs relies stammen kommen come
+  mit with to by from on auf von durch mithilfe an a ein eine einen einer einem eines unser unsere unserer unserem unseren unseres dein deine ihre
+  dieser diesem diesen diese dies das der die den dem your
+  virtuelle virtuellen virtueller virtuellem digitale digitalen digitaler digitalem automatische automatischen automatisierte automatisierten
+  intelligente intelligenten generative generativen virtual digital automated friendly
+  ki ai künstliche künstlichen künstlicher intelligenz artificial intelligence gestützt gestützte gestützten gestützter gestütztes
+  basierte basierten basierter generiert generierte generierten betrieben betriebene betriebenen powered based driven generated erzeugte erzeugten
+  system assistent assistenten assistentin assistant chatbot chat live bot agent agenten sprachmodell modell model tool
+  vollständig teilweise automatisch operated run provided written built fully partly automatically kann can may fehler irren mistakes errors
+  nicht nie niemals kein keine keiner keinem not never no sondern but menschen human person being real
+`.trim().split(/\s+/));
 
-const ohneGeheimes = (absatz) => absatz.replace(ADRESSE, GEKUERZT).replace(PARAMETER, GEKUERZT)
-  .replace(BENANNT, `$1${GEKUERZT}`).replace(LANGE_FOLGE, (s) => (istKeinWort(s) ? GEKUERZT : s));
-
-const GANZ = 400;
-const UMFELD = 150;
-
-/** Der ganze Absatz, bei Überlänge die vollständige Fundstelle mit etwas Umfeld, möglichst an Wortgrenzen. */
-function auszug(absatz, start, ende) {
-  if (absatz.length <= GANZ) return absatz;
-  let von = Math.max(0, start - UMFELD);
-  let bis = Math.min(absatz.length, ende + UMFELD);
-  if (von > 0) { const i = absatz.indexOf(' ', von); if (i >= 0 && i < start) von = i + 1; }
-  if (bis < absatz.length) { const i = absatz.lastIndexOf(' ', bis); if (i >= ende) bis = i; }
-  return `${von ? '… ' : ''}${absatz.slice(von, bis).trim()}${bis < absatz.length ? ' …' : ''}`;
+/** Die Fundstelle, auf bekannte ganze Wörter reduziert: „… Sie chatten … mit einer KI …“ */
+function zeigbar(treffer) {
+  const woerter = treffer.split(' ').map((w) => {
+    const kern = w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+    return kern && kern.split('-').every((teil) => ZEIGBAR.has(teil.toLowerCase())) ? kern : '…';
+  });
+  return ['…', ...woerter, '…'].filter((w, i, alle) => w !== '…' || alle[i - 1] !== '…').join(' ');
 }
 
 /** Erste Stelle im sichtbaren Text, die ein KI-Hinweis zum Chat sein kann, sonst null. */
 export function findeKiAngabe(text) {
-  for (const roh of normalisiereText(text).replace(/[’‘]/g, "'").split('\n')) {
-    if (!KI_WORT.test(roh)) continue;
-    const absatz = ohneGeheimes(roh);
+  for (const absatz of normalisiereText(text).replace(/[’‘]/g, "'").split('\n')) {
+    if (!KI_WORT.test(absatz)) continue;
     for (const re of HINWEISE) {
       const m = re.exec(absatz);
-      if (m) return auszug(absatz, m.index, m.index + m[0].length);
+      if (m) return zeigbar(m[0]);
     }
   }
   return null;
