@@ -34,6 +34,10 @@ test('Widerruf: typische Beschriftungen in Link oder Text', () => {
 test('Widerruf: Ergebnisse mit festem Wortlaut, nie „ok“ bei gefundener Beschriftung', () => {
   const kurz = (b) => [b.id, b.bereich, b.schwere, b.status, b.titel];
   assert.deepEqual(kurz(pruefeWiderruf(seite({ links: [link('Start')] }))), ['widerruf-funktion', 'recht', 'info', 'ok', 'Kein Warenkorblink auf der Startseite gefunden']);
+  // Eine gefundene Beschriftung zählt auch ohne Warenkorb, zum Beispiel in einem Vertragsportal.
+  for (const extra of [{ text: 'Vertrag widerrufen' }, { links: [link('Vertrag widerrufen')] }, { knoepfe: ['Vertrag widerrufen'] }]) {
+    assert.equal(pruefeWiderruf(seite(extra)).status, 'nicht_pruefbar', JSON.stringify(extra));
+  }
   const fehlt = pruefeWiderruf(seite({ links: [KORB, link('Widerrufsbelehrung')] }));
   assert.deepEqual(kurz(fehlt), ['widerruf-funktion', 'recht', 'info', 'hinweis', 'Warenkorb erkannt, keine Widerrufsfunktion auf der Startseite gefunden']);
   assert.match(fehlt.detail, /kann anders beschriftet sein oder sich im Kundenkonto oder auf einer anderen Seite befinden/);
@@ -105,9 +109,22 @@ test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
     ['<a href="/warenkorb"><svg></svg></a><p>Klimaneutraler Versand</p>', [['hinweis'], ['hinweis']]],
     ['<a href="/cart">Cart</a><button>Vertrag widerrufen</button>', [['nicht_pruefbar'], ['ok']]],
     ['<a href="/cart">Cart</a><input type="submit" value="Bestellung widerrufen">', [['nicht_pruefbar'], ['ok']]],
+    // li.value ist eine Zahl; ein leerer Eintrag mit Knopf-Rolle darf die Auswertung nicht abbrechen.
+    ['<ol><li role="button" value="7"></li></ol><button></button><button>Vertrag widerrufen</button><p>klimaneutral</p>', [['nicht_pruefbar'], ['hinweis']]],
     ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
   ];
   assert.deepEqual(await Promise.all(faelle.map(([html]) => laufe(`<body>${html}</body>`))), faelle.map(([, e]) => e));
+});
+
+test('pruefe() ohne Prüf-Browser: Impressum und Datenschutz auch bei „>“ in der Adresse gefunden', async () => {
+  const server = await starteServer((req, res, { pfad }) => {
+    res.writeHead(200, kopf);
+    res.end(pfad === '/' ? `<a href="/impressum?x=a>b">Impressum</a><a href='/datenschutz?x=a>b'>Datenschutz</a>` : '');
+  });
+  try {
+    const { befunde } = await pruefe('https://shop.test/', testOptionen(server, { chromePfad: '/nicht-vorhanden' }));
+    assert.deepEqual(['impressum-link', 'datenschutz-link'].map((id) => befunde.find((b) => b.id === id)?.status), ['ok', 'ok']);
+  } finally { await server.schliessen(); }
 });
 
 test('Widerruf und Umwelt in pruefe(): Bot-Schutz ergibt nicht prüfbar', async () => {

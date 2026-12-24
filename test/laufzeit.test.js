@@ -18,7 +18,7 @@ test('htmlZuText: nie geschlossene Kommentare, Elemente und Tags', () => {
 });
 
 test('linksAusHtml: nie geschlossene Links, Adressen und Anführungszeichen', () => {
-  for (const teil of ['<a ', '<a href="', '<a href="x">', '<a href=" ', "<a href='x' ", '<a href="x"></b>', 'href="x"']) {
+  for (const teil of ['<a ', '<a href="', '<a href="x">', '<a href=" ', "<a href='x' ", '<a href="x"></b>', 'href="x"', '<a href=">', '<a href="x>', '<a href="x" href="', '<a href="">']) {
     zuegig(teil, () => linksAusHtml(teil.repeat(LANG / teil.length)));
     zuegig(`${teil} mit Schluss`, () => linksAusHtml(`${teil.repeat(LANG / teil.length)}"></a>`));
   }
@@ -41,4 +41,8 @@ test('linksAusHtml: Adresse und Inhalt', () => {
   assert.deepEqual(linksAusHtml('<a class="x" href="/a">A <b>1</b></a><a name="n">kein Link</a><A HREF=\'/b\' id=2></A><a href="/c">offen'), [
     { href: '/a', html: 'A <b>1</b>' }, { href: '/b', html: '' },
   ]);
+  for (const [html, erwartet] of [
+    ['<a href="/x?a>b">I</a>', ['/x?a>b', 'I']], ["<a class='k' href='/x?a>b>c' id=1>I</a>", ['/x?a>b>c', 'I']], ['<a href="/x>I</a><p title="b">', null],
+    ['<a href="">I</a>', null], ['<a href="/x>I</a>', null], ['<a href="/1" data-href="/2">I</a>', ['/2', 'I']], ['<a <a href="/x">I</a>', ['/x', 'I']],
+  ]) assert.deepEqual(linksAusHtml(html).map((l) => [l.href, l.html]), erwartet ? [erwartet] : [], html);
 });

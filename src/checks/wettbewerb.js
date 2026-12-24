@@ -42,7 +42,6 @@ export function hatWiderrufsfunktion({ links = [], knoepfe = [], text = '' }) {
 export function pruefeWiderruf(seite) {
   const grund = seitenGrund(seite);
   if (grund) return nichtPruefbar(WIDERRUF, BEREICH, 'Widerrufsfunktion', grund);
-  if (!hatWarenkorb(seite.links)) return ok(WIDERRUF, BEREICH, 'Kein Warenkorblink auf der Startseite gefunden');
   const tipp = 'Wenn Verbraucher über Ihre Website Verträge schließen und ein Widerrufsrecht haben, muss die Widerrufsfunktion während der gesamten Widerrufsfrist ständig verfügbar, hervorgehoben platziert und leicht zugänglich sein. Beschriften Sie die Funktion gut lesbar mit „Vertrag widerrufen“ oder einer gleichbedeutenden eindeutigen Formulierung. Zur Orientierung dient § 356a BGB.';
   if (hatWiderrufsfunktion({ links: seite.links, knoepfe: seite.knoepfe, text: seite.textVoll ?? seite.text })) {
     return befund({
@@ -51,6 +50,7 @@ export function pruefeWiderruf(seite) {
       detail: 'Auf Ihrer Startseite wurde eine typische Beschriftung für eine Widerrufsfunktion gefunden. Der Check kann nicht feststellen, ob die Funktion funktioniert und für Ihre Verträge gilt. Bitte prüfen Sie beides selbst.',
     });
   }
+  if (!hatWarenkorb(seite.links)) return ok(WIDERRUF, BEREICH, 'Kein Warenkorblink auf der Startseite gefunden');
   return befund({
     id: WIDERRUF, bereich: BEREICH, status: 'hinweis', tipp,
     titel: 'Warenkorb erkannt, keine Widerrufsfunktion auf der Startseite gefunden',

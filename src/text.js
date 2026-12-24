@@ -76,20 +76,34 @@ export function htmlZuText(html) {
   return normalisiereText(entitiesAufloesen(s));
 }
 
-/** Links aus rohem HTML als { href, html }, für Seiten, die der Prüf-Browser nicht laden konnte. */
+/**
+ * Links aus rohem HTML als { href, html }, für Seiten, die der Prüf-Browser nicht laden konnte. Entspricht
+ * <a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>, aber mit linearem Aufwand: Jeder Abschnitt bis zum nächsten
+ * „>“ wird nur einmal nach Adressen durchsucht. Die Adresse selbst darf ein „>“ enthalten.
+ */
 export function linksAusHtml(html) {
   const s = String(html ?? '');
   const links = [];
-  const auf = /<a\b([^>]*)>/gi;
+  const auf = /<a\b/gi;
+  const zitat = /["']/g;
   const zu = /<\/a>/gi;
-  const suche = s.slice(0, s.lastIndexOf('>') + 1);
-  for (let m; (m = auf.exec(suche));) {
-    const href = [...m[1].matchAll(/href=["']([^"']+)["']/gi)].at(-1)?.[1];
-    if (!href) continue;
-    zu.lastIndex = auf.lastIndex;
-    const ende = zu.exec(suche);
-    if (!ende) break;
-    links.push({ href, html: s.slice(auf.lastIndex, ende.index) });
+  const letztesZu = s.toLowerCase().lastIndexOf('</a>');
+  for (let m; (m = auf.exec(s)) && m.index < letztesZu;) {
+    const abschnitt = s.indexOf('>', auf.lastIndex);
+    let treffer = null;
+    let tagEnde = -1;
+    for (const h of s.slice(auf.lastIndex, abschnitt).matchAll(/href=["']/gi)) {
+      const von = auf.lastIndex + h.index + h[0].length;
+      zitat.lastIndex = von;
+      const bis = zitat.exec(s)?.index ?? -1;
+      if (bis <= von) continue;
+      if (tagEnde < bis) tagEnde = s.indexOf('>', bis);
+      if (tagEnde < 0) break;
+      if (tagEnde < letztesZu) treffer = { href: s.slice(von, bis), ab: tagEnde + 1 };
+    }
+    if (!treffer) { auf.lastIndex = abschnitt + 1; continue; }
+    zu.lastIndex = treffer.ab;
+    links.push({ href: treffer.href, html: s.slice(treffer.ab, zu.exec(s).index) });
     auf.lastIndex = zu.lastIndex;
   }
   return links;
