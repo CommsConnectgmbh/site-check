@@ -149,10 +149,46 @@ test('KI-Chat: Der Check urteilt nicht über Fragen, Verneinungen, Zitate und De
   }
 });
 
-test('KI-Chat: Sehr lange Absätze werden um die Fundstelle gekürzt', () => {
-  const stelle = findeKiAngabe(`${'Menü '.repeat(500)}Sie chatten mit einer KI ${'Fuß '.repeat(500)}`);
-  assert.match(stelle, /^… (Menü )+Sie chatten mit einer KI (Fuß )+…$/);
-  assert.ok(stelle.length <= 410, String(stelle.length));
+test('KI-Chat: Die gezeigte Stelle enthält immer die ganze Fundstelle, auch ohne Leerzeichen drumherum', () => {
+  const kern = 'Sie chatten mit einer KI';
+  const weit = `Sie chatten hier ${'gern '.repeat(14)}mit einer virtuellen digitalen künstlichen Intelligenz`;
+  const lang = '.,'.repeat(1000);
+  for (const [text, treffer] of [
+    [`${'Menü '.repeat(500)}${kern} ${'Fuß '.repeat(500)}`, kern], [`${lang}${kern}${lang}`, kern], [`${kern}.${'a'.repeat(5000)}`, kern],
+    [`${kern}.${'a,'.repeat(3000)}`, kern], [`${'a,'.repeat(3000)}${kern}`, kern], [`x ${lang}${kern}${lang} x`, kern], [`${lang}${weit}${lang}`, weit],
+  ]) {
+    const stelle = findeKiAngabe(text);
+    assert.ok(stelle.includes(treffer), stelle);
+    assert.ok(stelle.length <= treffer.length + 310, String(stelle.length));
+  }
+  assert.match(findeKiAngabe(`${'Menü '.repeat(500)}${kern} ${'Fuß '.repeat(500)}`), /^… (Menü )+Sie chatten mit einer KI (Fuß )+…$/);
+});
+
+test('KI-Chat: Zugangsdaten und Adressparameter neben oder in der Stelle erscheinen in keinem Bericht', () => {
+  // Synthetisch und zusammengesetzt, damit der Secret-Scanner nicht anschlägt.
+  const zufall = 'Q7w'.repeat(14);
+  const geheim = [
+    ['sk', 'live', zufall].join('_'), ['AK', 'IA', 'ABCDEFGH', '12345678'].join(''), ['gh', 'p_', zufall].join(''), ['xo', 'xb-', zufall].join(''),
+    ['ey', `J${zufall}`, '.ey', `J${zufall}`, '.', zufall].join(''), 'QwErTzUiOpAsDfGhJkLyXcVb', '0a1b2c3d4e5f60718293a4b5c6d7e8f9',
+  ];
+  const teile = [
+    ...geheim.map((g) => [g, g.slice(0, 12)]),
+    ['https://nutzer:gehezwerg@a.test/pfad?token=kurz1#x', 'kurz1', 'gehezwerg'], ['www.a.test/?sid=kurz2', 'kurz2'], ['a.test/x?key=kurz3&b=kurz4', 'kurz3', 'kurz4'],
+    ['Passwort: kurz5', 'kurz5'], ['password = "kurz6"', 'kurz6'], ['API-Key: kurz7', 'kurz7'], ['Token=kurz8', 'kurz8'], ['Zugangscode lautet kurz9', 'kurz9'],
+  ];
+  for (const [teil, ...verboten] of teile) {
+    for (const text of [
+      `Sie chatten mit einer KI. ${teil}`, `${teil} Sie chatten mit einer KI.`, `Sie chatten hier ${teil} mit einer KI.`,
+      `${'Menü '.repeat(300)}${teil} Sie chatten mit einer KI ${teil} ${'Fuß '.repeat(300)}`,
+    ]) {
+      const b = pruefeKiChat({ ...seite({ skripte: [INTERCOM] }), text });
+      const ausgabe = JSON.stringify(b) + befundZeilen(b).join('\n');
+      for (const v of verboten) assert.ok(!ausgabe.includes(v), `${v} in ${b.detail}`);
+    }
+    assert.match(findeKiAngabe(`Sie chatten mit einer KI. ${teil}`), /^Sie chatten mit einer KI\. .*\[gekürzt\]/);
+  }
+  // Normaler Text bleibt unverändert.
+  for (const t of ['Sie chatten mit einer KI. Montag/Dienstag 08:00-18:30 Uhr, Tel. +49 (30) 123456-0.', 'Sie chatten mit einer KI (Donaudampfschifffahrtsgesellschaft).']) assert.equal(findeKiAngabe(t), t);
 });
 
 /** Führt fn aus und verlangt, dass der Event-Loop dafür höchstens grenzeMs steht. */
@@ -187,7 +223,7 @@ test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
     'Sie chatten ', 'KI ', 'Sie chatten mit einer KI-x ', 'Unser Chat ist von KI-x ', 'you are KI ', 'a', ' ', '\n ', '.', '? ',
     'du rede ', 'Sie rede mit ', 'mit a, ', 'dass Sie mit einer KI ', 'im chat schreiben Sie ', 'nicht ', 'nicht a-', 'kein x ', 'KI-', 'KI-gestützte ',
     'Sie chatten nicht mit einer KI ', 'Sie chatten nicht mit einer KI, ', 'Unser Chat nutzt KI nicht ', 'you are a chatting with ', 'unser virtuelle ', 'unser a-', 'unser Chat ist eine von durch ',
-    'antworten im chat werden ', '."', '!?" ', "KI '", 'KI z. B. ', 'our AI chat can ', "'", " '", '„', '„a ', "a' 'b ", '‚', 'künstliche ', 'ich bin eine virtuelle ', '‘',
+    'antworten im chat werden ', '."', '!?" ', "KI '", 'KI z. B. ', 'our AI chat can ', '?a', '?a=', '&a=b', 'www.', 'http://', 'Token ', 'Token: ', 'a1', 'A-', "'", " '", '„', '„a ', "a' 'b ", '‚', 'künstliche ', 'ich bin eine virtuelle ', '‘',
   ]) {
     // Mit KI-Wort am Ende, damit auch die eigentlichen Muster laufen und nicht nur der Vorfilter.
     const text = `${teil.repeat(500_000 / teil.length)}ende KI-x`;

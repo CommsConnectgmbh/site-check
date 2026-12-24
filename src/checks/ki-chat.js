@@ -163,23 +163,36 @@ const HINWEISE = [
 ].map((muster) => new RegExp(muster, 'iu'));
 
 const KI_WORT = new RegExp(KI, 'iu');
+// Die Stelle erscheint im Bericht. Versehentlich veröffentlichte Zugangsdaten dürfen dort nicht noch einmal stehen:
+// Adressen, Parameter, Werte hinter Wörtern wie „Passwort“ und lange Zeichenfolgen, die kein normales Wort sind.
+const GEKUERZT = '[gekürzt]';
+const ADRESSE = /(?:https?:\/\/|www\.)\S+/giu;
+const PARAMETER = /[?&#][\w.-]{1,64}=\S*/gu;
+const BENANNT = /((?:pass(?:wor[dt]|phrase|code)|kennwort|zugangs(?:code|schlüssel|daten)|token|secret|geheimnis|api[- _]?(?:key|schlüssel)|\bpin)(?: (?:ist|lautet|is))?["']? ?[:=]? ?)["'„“]?[^\s"'„“”]+/giu;
+const LANGE_FOLGE = /[\p{L}\p{N}_+/=%~$@-]{20,}/gu;
+const istKeinWort = (s) => s.length >= 40 || /\p{N}/u.test(s) && /\p{L}/u.test(s) || (s.match(/\p{Ll}\p{Lu}/gu)?.length ?? 0) > 2;
+
+const ohneGeheimes = (absatz) => absatz.replace(ADRESSE, GEKUERZT).replace(PARAMETER, GEKUERZT)
+  .replace(BENANNT, `$1${GEKUERZT}`).replace(LANGE_FOLGE, (s) => (istKeinWort(s) ? GEKUERZT : s));
+
 const GANZ = 400;
 const UMFELD = 150;
-const MAX_STELLE = 100;
 
-/** Der ganze Absatz, bei Überlänge die Fundstelle mit etwas Umfeld. */
+/** Der ganze Absatz, bei Überlänge die vollständige Fundstelle mit etwas Umfeld, möglichst an Wortgrenzen. */
 function auszug(absatz, start, ende) {
   if (absatz.length <= GANZ) return absatz;
-  const von = start > UMFELD ? absatz.indexOf(' ', start - UMFELD) + 1 : 0;
-  const grenze = Math.min(ende, start + MAX_STELLE) + UMFELD;
-  const bis = grenze < absatz.length ? absatz.lastIndexOf(' ', grenze) : absatz.length;
+  let von = Math.max(0, start - UMFELD);
+  let bis = Math.min(absatz.length, ende + UMFELD);
+  if (von > 0) { const i = absatz.indexOf(' ', von); if (i >= 0 && i < start) von = i + 1; }
+  if (bis < absatz.length) { const i = absatz.lastIndexOf(' ', bis); if (i >= ende) bis = i; }
   return `${von ? '… ' : ''}${absatz.slice(von, bis).trim()}${bis < absatz.length ? ' …' : ''}`;
 }
 
 /** Erste Stelle im sichtbaren Text, die ein KI-Hinweis zum Chat sein kann, sonst null. */
 export function findeKiAngabe(text) {
-  for (const absatz of normalisiereText(text).replace(/[’‘]/g, "'").split('\n')) {
-    if (!KI_WORT.test(absatz)) continue;
+  for (const roh of normalisiereText(text).replace(/[’‘]/g, "'").split('\n')) {
+    if (!KI_WORT.test(roh)) continue;
+    const absatz = ohneGeheimes(roh);
     for (const re of HINWEISE) {
       const m = re.exec(absatz);
       if (m) return auszug(absatz, m.index, m.index + m[0].length);
