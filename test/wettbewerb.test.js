@@ -215,6 +215,32 @@ test('ladeSeite: Auswahlpunkte in Sonderfällen, Wortgrenzen und Treffer daneben
   } finally { await server.schliessen(); }
 });
 
+test('ladeSeite: gleichlautende Texte und Auswahlpunkte beiderseits der Zeichengrenze', async () => {
+  const LISTE = '<select><option>Vertrag widerrufen</option><option>klimaneutral</option></select>';
+  const SICHTBAR = '<p>Vertrag widerrufen</p><p>klimaneutral</p>';
+  const LANG = `<p>${'wort '.repeat(110_000)}</p>`;
+  const faelle = {
+    sichtbarVorn: [SICHTBAR + LANG + LISTE, true],
+    // Der Text steht sichtbar auf der Seite, wenn auch hinter der Grenze: Der Treffer ist richtig.
+    sichtbarHinten: [LISTE + LANG + SICHTBAR, true],
+    mehrfach: [LISTE + SICHTBAR + LISTE + LANG + LISTE + SICHTBAR + LISTE, true],
+    nurListen: [LISTE + LISTE + LANG + LISTE, false],
+    listenVorn: [LISTE + LISTE + LANG, false],
+  };
+  const server = await starteServer((req, res, { pfad }) => { res.writeHead(200, kopf); res.end(`<!doctype html><body>${faelle[pfad.slice(1)]?.[0] ?? ''}</body>`); });
+  try {
+    const { abruf, chromePfad } = testOptionen(server);
+    const ist = {};
+    for (const name of Object.keys(faelle)) {
+      const s = await ladeSeite(new URL(`https://shop.test/${name}`), { abruf, chromePfad });
+      assert.equal(s.fehler, undefined);
+      assert.equal(s.textOhneAuswahl.length, 500_000);
+      ist[name] = [pruefeWiderruf({ ...s, links: [KORB] }).status, pruefeUmwelt(s).status];
+    }
+    assert.deepEqual(ist, Object.fromEntries(Object.entries(faelle).map(([n, [, da]]) => [n, da ? ['nicht_pruefbar', 'hinweis'] : ['hinweis', 'ok']])));
+  } finally { await server.schliessen(); }
+});
+
 test('Widerruf und Umwelt: Text ohne Auswahllisten vor Volltext vor gekürztem Text', () => {
   const t = 'Vertrag widerrufen, klimaneutral';
   const status = (extra) => [pruefeWiderruf, pruefeUmwelt].map((f) => f(seite({ links: [KORB], ...extra })).status);

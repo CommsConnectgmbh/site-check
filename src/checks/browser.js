@@ -163,14 +163,16 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       const ganz = document.body ? document.body.innerText : '';
       const inhalt = ganz.slice(0, 500_000);
       const textVoll = dargestellt ? inhalt : '';
-      // innerText enthält jeden Punkt sichtbarer Auswahllisten als eigene Zeile, auch nicht ausgewählte. Je Punkt wird eine
-      // gleichlautende Zeile geleert: Steht derselbe Text noch einmal auf der Seite, bleibt er dort erhalten.
-      const punkte = new Map();
-      for (const l of document.querySelectorAll('select')) {
-        if (l.checkVisibility({ visibilityProperty: true })) for (const z of l.innerText.split('\n')) punkte.set(z.trim(), (punkte.get(z.trim()) ?? 0) + 1);
-      }
-      const ohnePunkt = (z) => { const n = punkte.get(z.trim()); if (n) punkte.set(z.trim(), n - 1); return n ? '' : z; };
-      const textOhneAuswahl = dargestellt && punkte.size ? ganz.split('\n').map(ohnePunkt).join('\n').slice(0, 500_000) : textVoll;
+      // innerText enthält jeden Punkt sichtbarer Auswahllisten als eigene Zeile, auch nicht ausgewählte. Eine Zeile bleibt
+      // so oft stehen, wie ihr Text außerhalb der Listen vorkommt, und zwar von vorn: Sonst ginge er beim Kürzen verloren.
+      const zeilen = ganz.split('\n');
+      const uebrig = new Map();
+      const zaehle = (z, n) => uebrig.set(z.trim(), (uebrig.get(z.trim()) ?? 0) + n);
+      const listen = [...document.querySelectorAll('select')].filter((l) => l.checkVisibility({ visibilityProperty: true }));
+      if (listen.length) for (const z of zeilen) zaehle(z, 1);
+      for (const l of listen) for (const z of l.innerText.split('\n')) zaehle(z, -1);
+      const bleibt = (z) => { const da = uebrig.get(z.trim()) > 0; if (da) zaehle(z, -1); return da ? z : ''; };
+      const textOhneAuswahl = dargestellt && listen.length ? zeilen.map(bleibt).join('\n').slice(0, 500_000) : textVoll;
       return { links, knoepfe, text: inhalt.slice(0, 20000), textVoll, textOhneAuswahl, html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
     }), 8000, BLOCKIERT) });
     let daten;
