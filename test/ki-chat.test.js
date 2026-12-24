@@ -140,7 +140,8 @@ test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnun
     'You are not talking to a human but an AI assistant.', 'You are not chatting with a real person, but our AI assistant.',
     'This chat uses AI: you are not talking to a human but an AI assistant.', 'You are not chatting with a person, but with our AI assistant.',
     // Apostrophe sind keine Anführungszeichen.
-    "You're chatting with an AI. We're here to help.", "Our customers' favourite: you’re chatting with an AI system.", 'Zitat des Tages: „Guten Morgen!“\nSie chatten mit einer KI.',
+    "You're chatting with an AI. We're here to help.", "Our users' chats (all of our customers' too) are answered by us.\nYou're chatting with an AI.",
+    "It's simple – you're chatting with an AI. That's it.", "Our customers' favourite: you’re chatting with an AI system.", 'Zitat des Tages: „Guten Morgen!“\nSie chatten mit einer KI.',
     'Sie schreiben hier nicht mit einem Menschen, sondern mit der KI.', 'Sie chatten nicht mit einem Menschen, sondern mit unserem virtuellen KI-Assistenten.',
     'Sie chatten mit einer KI, z. B. zu Fragen rund um Ihre Bestellung.',
   ]) assert.equal(findeKiAngabe(t)?.klar, true, t);
@@ -173,6 +174,9 @@ test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet si
     `This is outdated: ' \nHi! ${"We're here to help.\n".repeat(60)}You're chatting with an AI.\nPlease wait.'`,
     `This is outdated: ‘\nHi! ${'We’re here to help.\n'.repeat(60)}You’re chatting with an AI.\nPlease wait.’`,
     `This is outdated: "\nHi!\nYou're chatting with an AI.\nPlease wait." Our team replies.`, 'Veraltet: »Willkommen!\nSie chatten mit einer KI.\nBis gleich.«',
+    // Auch mit einleitenden Satzzeichen, für gerade, deutsche und englische einfache Anführungszeichen
+    ...[["'", "'"], ['‚', '‘'], ['‘', '’']].flatMap(([auf, zu]) => ['… ', '...', '– ', '(', '[', '\n(… ', '¡', '*'].map((z) =>
+      `Früher stand hier: ${auf}${z}Willkommen!\nSie chatten mit einer KI.\nBis gleich.${zu} Das gilt nicht mehr.`)),
     "Der Hinweis 'Sie chatten mit einer KI.' ist veraltet.", 'Der Hinweis ‚Willkommen! Sie chatten mit einer KI. Bitte warten.‘ ist veraltet.',
     'The notice ‘You’re chatting with an AI. Please wait.’ is outdated.', "The notice 'Hi!\nYou're chatting with an AI.\nPlease wait.' is outdated.",
     'Der Hinweis „Sie chatten mit einer KI.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',

@@ -170,7 +170,7 @@ const KEIN_MENSCH = new RegExp(
 // Zitate dürfen über Zeilen gehen. Einfache Anführungszeichen zählen nur paarweise am Wortrand, sonst sind es
 // Apostrophe. Gefundene Zitate kommen auf eine Zeile und bekommen eine Marke, die im Auszug wieder entfällt.
 const MARKE = '\ue000';
-const ZITATE = /[„“"«»][^„“”"«»]*[“”"«»]|(?<![\p{L}\p{N}])['‚‘](?=\s*[\p{L}\p{N}])(?:[^'‚‘’]|(?<=\p{L})['’](?=\p{L}))*['‘’](?![\p{L}\p{N}])/gu;
+const ZITATE = /[„“"«»][^„“”"«»]*[“”"«»]|(?<![\p{L}\p{N}])['‚‘](?:[^'‚‘’]|(?<=\p{L})['’](?=\p{L}))*['‘’](?![\p{L}\p{N}])/gu;
 const ZITAT = /["„“”«»\ue000]/;
 // Satzzeichen in Abkürzungen und vor einem schließenden Anführungszeichen beenden keinen Satz. Sie werden
 // zum Trennen ersetzt und im Zitat wiederhergestellt.
