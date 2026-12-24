@@ -179,27 +179,37 @@ function istVerneint(satz, start, ende) {
   return VERNEINT.test(davor + satz.slice(start, ende)) || DANACH_VERNEINT.test(satz.slice(ende, ende + 40));
 }
 
-// Beginn einer eigenen Anschlussfrage: „… mit einer KI – möchten Sie fortfahren?“. Nachgeschobenes wie
-// „…, oder?“ oder „… – stimmt das?“ macht dagegen den ganzen Satz zur Frage.
+// Anschlussfrage: „… mit einer KI – möchten Sie fortfahren?“. Nachgeschobenes wie „…, oder?“ oder
+// „… – stimmt das?“ macht dagegen den ganzen Satz zur Frage.
 const FRAGEBEGINN = '(?:(?:möchten|wollen|können|dürfen|sollen|haben|brauchen) (?:Sie|wir)|(?:möchtest|willst|kannst|hast|brauchst) du|wie|was|wo|womit|wobei|how|what|would|do|can|may) ';
-const ANSCHLUSSFRAGE = new RegExp(
-  `(?: ?[;:–—]| -|,(?= ${FRAGEBEGINN})) ?(?!(?:oder|richtig|stimmt|korrekt|nicht|wirklich|or|right|correct|really)(?![\\p{L}-]))(?=(?:[^\\s;:–—]+ ){2})[^;:–—]*$`, 'iu');
-// „Chatten Sie mit einer KI – was ist besser?“, „Warum …“: Schon der erste Teil fragt.
-const FRAGT_SELBST = /^[^\p{L}]*(?:(?:wer|wie|was|wo|wann|warum|wieso|weshalb|womit|ob|who|how|what|why|when|where|if) |\p{L}+ (?:Sie|du|ihr|ich|wir|you|I|we) )/iu;
+const TRENNER = new RegExp(`[;:–—]| -(?= )|,(?= ${FRAGEBEGINN})`, 'giu');
+const NACHGESCHOBEN = /^(?:oder|richtig|stimmt|korrekt|nicht|wirklich|or|right|correct|really)(?![\p{L}-])/iu;
+// „Chatten Sie mit einer KI – was ist besser?“, „Is it safe …“: Schon der erste Teil fragt.
+const FRAGT_SELBST = /^[^\p{L}]*(?:(?:wer|wie|was|wo|wann|warum|wieso|weshalb|womit|ob|ist|sind|kann|darf|who|how|what|why|when|where|if|is|are|do|does|can|should) |\p{L}+ (?:Sie|du|ihr|ich|wir|you|I|we) )/iu;
 
-/** Der Teil eines Satzes, der etwas aussagt: bei Fragen nur, was vor einer Anschlussfrage steht. */
-function aussage(satz) {
-  if (!/\?[.!?]*$/.test(satz)) return satz;
-  const m = ANSCHLUSSFRAGE.exec(satz);
-  return m && !FRAGT_SELBST.test(satz) ? satz.slice(0, m.index) : '';
+/** Bei einer Frage der Teil vor der Anschlussfrage, sonst ''. */
+function aussageVorFrage(satz) {
+  const trenner = [...satz.matchAll(TRENNER)].at(-1);
+  if (!trenner || FRAGT_SELBST.test(satz)) return '';
+  const frage = satz.slice(trenner.index + trenner[0].length).trim();
+  return NACHGESCHOBEN.test(frage) || frage.split(' ').length < 3 ? '' : satz.slice(0, trenner.index);
+}
+
+/** true, wenn vor der Stelle kein Wort desselben Satzteils steht. */
+const amSatzteilanfang = (satz, index) => !/[\p{L}\p{N}]/u.test(satz.slice(Math.max(0, index - 3), index).trimEnd().slice(-1));
+
+function sagtKi(satz) {
+  const frage = /\?[.!?]*$/.test(satz);
+  const aussage = frage ? aussageVorFrage(satz) : satz;
+  return KI_WORT.test(aussage) && HINWEISE.some((re) => [...aussage.matchAll(re)].some((m) =>
+    (!frage || amSatzteilanfang(aussage, m.index)) && !istVerneint(aussage, m.index, m.index + m[0].length)));
 }
 
 /** true, wenn eine Aussage im sichtbaren Text auf KI im Chat, im Assistenten oder im Gespräch hinweist. */
 export function hatKiChatHinweis(text) {
   // Satzzeichen bleiben am Satz: Eine Frage („Sie chatten mit einer KI?“) ist keine Aussage.
   const saetze = normalisiereText(text).replace(/[’‘]/g, "'").match(/[^.!?\n]+[.!?]*/g) || [];
-  return saetze.map(aussage).some((satz) => KI_WORT.test(satz)
-    && HINWEISE.some((re) => [...satz.matchAll(re)].some((m) => !istVerneint(satz, m.index, m.index + m[0].length))));
+  return saetze.some(sagtKi);
 }
 
 export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT_TITEL, grund);

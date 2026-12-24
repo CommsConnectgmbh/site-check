@@ -141,12 +141,17 @@ test('KI-Chat: Eine Anschlussfrage entwertet die Aussage davor nicht', () => {
     'Sie chatten mit einer KI – möchten Sie fortfahren?', 'Sie chatten mit einer KI - wie können wir helfen?',
     'Sie chatten mit einer KI: Was möchten Sie wissen?', 'Sie chatten mit einer KI, möchten Sie fortfahren?',
     'You are chatting with an AI, how can we help?', 'You are chatting with an AI — would you like to continue?',
+    'Hallo, Sie chatten mit einer KI – wie kann ich helfen?', 'Hinweis: Unser Chat ist KI-gestützt – haben Sie Fragen?',
+    'Chat with our AI assistant – how can we help?', 'Ich bin ein KI-Assistent, wie kann ich helfen?',
   ]) assert.equal(hatKiChatHinweis(t), true, t);
   for (const t of [
     'Sie chatten mit einer KI, oder?', 'Sie chatten mit einer KI – richtig?', 'Sie chatten mit einer KI, wenn niemand da ist?',
     'Frage: Sie chatten mit einer KI?', 'You are chatting with an AI, right?',
     'Sie chatten mit einer KI – oder etwa nicht?', 'Sie chatten mit einer KI – stimmt das so?',
     'Chatten Sie mit einer KI – was ist besser?', 'Warum chatten Sie mit einer KI – was bringt das?',
+    'Is it safe to chat with an AI assistant — what happens to my data?', 'Can I talk to an AI agent - how does it work?',
+    'Ist es sicher, wenn Sie mit einer KI chatten – was passiert mit den Daten?', 'Datenschutz: Is it safe to chat with an AI assistant — what happens?',
+    'Lieber mit Menschen sprechen oder chatte mit einem KI-Assistenten – was passt besser?',
   ]) assert.equal(hatKiChatHinweis(t), false, t);
 });
 
@@ -206,6 +211,8 @@ test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
     const text = `KI-x ${teil.repeat(500_000 / teil.length)}?`;
     zuegig(teil, () => assert.equal(hatKiChatHinweis(text), false, teil), 3000);
   }
+  const liste = `KI-x ${'Ersatzfilter - Modell 10000 '.repeat(18_000)}– Fragen zur Verfügbarkeit?`;
+  zuegig('Produktliste', () => assert.equal(hatKiChatHinweis(liste), false), 3000);
 });
 
 test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
