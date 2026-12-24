@@ -90,21 +90,22 @@ test('KI-Chat: Hinweise auf KI im Chat (de/en)', () => {
     'You are not chatting with a human but with an AI.',
     'Sie sprechen mit Mila, unserer KI-Assistentin.', 'Im Chat unterstützt Sie ein KI-Assistent.',
     'Unsere KI beantwortet Ihre Fragen im Chat.', 'Dies ist ein KI-Chatbot.', 'This is an AI chatbot.',
-  ]) assert.equal(findeKiAngabe(`Start\n${t}\nKontakt`)?.klar, true, t);
+  ]) assert.equal(findeKiAngabe(`Start\n${t}\nKontakt`), t.replace(/’/g, "'"), t);
 });
 
-test('KI-Chat: Werbung mit KI, Verneinungen und getrennte Fundstellen sind kein Hinweis', () => {
+test('KI-Chat: Werbung mit KI und Text ohne Aussage über den Chat ergeben keine Stelle', () => {
   for (const t of [
     '', 'KI', 'KI-Beratung', 'Wir bieten KI-Beratung für den Mittelstand.', 'Chat\nKI-Beratung', 'Chat starten. KI für Ihr Unternehmen.',
     'Schreiben Sie mit KI bessere Texte.', 'So schreiben Sie mit einer KI bessere Texte.',
     'Sprechen Sie mit unseren KI-Experten.', 'Sprechen Sie mit einer KI-Agentur.', 'Sie sprechen mit einem KI Berater.',
     'Sprechen Sie mit uns über KI.', 'Wir entwickeln KI-Chatbots für Ihr Unternehmen.',
-    'Sie chatten nicht mit einer KI, sondern mit unserem Team.', 'Unser Chat ist ohne KI.', 'In unserem Chat antwortet keine KI.',
+    'Unser Chat ist ohne KI.', 'In unserem Chat antwortet keine KI.', 'Brauchen Sie KI?',
+    'Sie schreiben uns bei Fragen zu Bestellungen, Retouren usw. Mit einer KI arbeiten wir nur intern.',
     'Unser Chat ist für Fragen zur KI-Beratung da.',
     'Talk to our AI experts.', 'You are talking to an AI consultant.', 'AI consulting', 'We build AI chatbots for companies.',
-    'You are not chatting with an AI.', 'This chat is not powered by AI.', 'Our chat works without AI.',
+    'This chat is not powered by AI.', 'Our chat works without AI.',
     'Unser Mais-Assistent hilft.', 'Kiel: Sie chatten mit einer Kieler Beraterin.',
-  ]) assert.notEqual(findeKiAngabe(t)?.klar, true, t);
+  ]) assert.equal(findeKiAngabe(t), null, t);
 });
 
 test('KI-Chat: ungenutzte Vorlagen und noscript zählen nicht, zurückgehaltene Skripte daneben schon', () => {
@@ -131,89 +132,27 @@ test('KI-Chat: nur Skript- und Rahmen-Anfragen zählen', () => {
   assert.deepEqual(erkenneChatDienste(seite({ anfragen: [anfrage('https://www.chatbase.co/chatbot-iframe/abc', 'document')] })), ['Chatbase']);
 });
 
-test('KI-Chat: Eine Aussage ist ein klarer Hinweis, auch neben Fragen und Warnungen', () => {
-  for (const t of [
-    'Wer antwortet mir? Sie chatten mit einer KI.', 'Sie chatten mit einer KI. Möchten Sie fortfahren?',
-    'Sie chatten mit einer KI? Ja, unser Chat ist KI-gestützt.',
-    'Sie chatten mit einer KI. Kein KI-System ist unfehlbar.', 'Unser Chat nutzt KI. Nicht jede Antwort stimmt.',
-    'Sie schreiben hier nicht mit einem Menschen, sondern mit einer KI.', 'You are not talking to a real person but to an AI.',
-    'You are not talking to a human but an AI assistant.', 'You are not chatting with a real person, but our AI assistant.',
-    'This chat uses AI: you are not talking to a human but an AI assistant.', 'You are not chatting with a person, but with our AI assistant.',
-    // Apostrophe sind keine Anführungszeichen.
-    "You're chatting with an AI. We're here to help.", "Our users' chats (all of our customers' too) are answered by us.\nYou're chatting with an AI.",
-    "It's simple – you're chatting with an AI. That's it.", "Our customers' favourite: you’re chatting with an AI system.", 'Zitat des Tages: „Guten Morgen!“\nSie chatten mit einer KI.',
-    'Sie schreiben hier nicht mit einem Menschen, sondern mit der KI.', 'Sie chatten nicht mit einem Menschen, sondern mit unserem virtuellen KI-Assistenten.',
-    'Sie chatten mit einer KI, z. B. zu Fragen rund um Ihre Bestellung.',
-  ]) assert.equal(findeKiAngabe(t)?.klar, true, t);
+test('KI-Chat: Der Check urteilt nicht über Fragen, Verneinungen, Zitate und Demos, sondern zeigt die Stelle', () => {
+  const demo = "Our users' notice: ‘Hi!\nYou’re chatting with an AI.\nPlease wait.’ is outdated.";
+  for (const [text, stelle = text] of [
+    ['Sie chatten mit einer KI – möchten Sie fortfahren?'], ['Sie chatten mit einer KI? Nein, hier antwortet ein Mensch.'],
+    ['Sie chatten nicht mit einer KI, sondern mit unserem Team.'], ['Unser Chat nutzt KI nicht ausschließlich lokal, sondern überhaupt nicht.'],
+    ['Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht.'],
+    ['Sie chatten mit einer KI, z. B. in der Produktdemo, aber nie im Kundendienst.'],
+    ['Our chat uses AI (for shipping, returns, etc.) in the demo only.'], ['You are not talking to a human but an AI assistant.'],
+    [demo, "You're chatting with an AI."],
+  ]) {
+    assert.equal(findeKiAngabe(text), stelle, text);
+    const b = pruefeKiChat({ ...seite({ skripte: [INTERCOM] }), text });
+    assert.equal(b.status, 'nicht_pruefbar', text);
+    assert.ok(b.detail.includes(`„${stelle}“`) && b.detail.includes('kann den Zusammenhang nicht beurteilen'), b.detail);
+  }
 });
 
-test('KI-Chat: Fragen und Verneinungen deutet der Check nicht, sondern meldet sie als nicht eindeutig', () => {
-  for (const t of [
-    'Sie chatten mit einer KI? Nein, hier antwortet ein Mensch.', 'Sie chatten mit einer KI?', 'Sie chatten mit einer KI ?!',
-    'You are chatting with an AI? No, a person replies.', 'Sie chatten mit einer KI, oder?',
-    'Sie chatten mit einer KI – möchten Sie fortfahren?', 'Sie chatten mit einer KI – ist das wirklich so?',
-    'Sie chatten mit einer KI – möchten Sie das wirklich? Bei uns antworten Menschen.',
-    'Is it safe to chat with an AI assistant — what happens to my data?',
-    'Unser Chat nutzt KI nicht.', 'Unser Chat verwendet KI niemals.', 'Unser Chat nutzt KI nicht nur nachts.',
-    'Unser Chat nutzt KI nicht ausschließlich für Standardfragen.',
-    'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.',
-    'Unser Chat nutzt KI nicht überall, sondern nur in der Testumgebung. Im Live-Chat antworten unsere Mitarbeiter.',
-    'Unser Chat nutzt KI nicht nur für häufige Fragen, sondern hilft auch, wenn Sie gar nicht wissen, wo Sie anfangen sollen.',
-    'Sie chatten bei uns nie mit einer KI, denn kein KI-System ist unfehlbar.', 'Never chat with our AI assistant.',
-    'Kein KI-Chat im Support: Sie chatten mit einer KI nur in unserer Produktdemo.',
-    'Sie chatten mit einer KI, wenn Sie die Demo öffnen; im Support antwortet keine KI.',
-    'Sie chatten mit einer KI, aber kein KI-System ist unfehlbar.', "You are chatting with an AI, but it doesn't answer support requests.",
-    'Sie chatten nicht mit einem Menschen, sondern mit einer KI, aber nicht im Support.',
-    'Sie chatten nicht mit einem Menschen, sondern mit einem vorgefertigten Menü; „Sie chatten mit einer KI“ ist eine veraltete Angabe aus der Produktdemo.',
-    'Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
-    'Unser Chat nutzt KI für Fragen zu Versand, Rückgabe usw. ausschließlich in der Demo und niemals im Support.',
-    'Our chat uses AI for questions about shipping, returns etc. only in the demo and never in support.',
-    'Vorschau (nur Demo): „Willkommen!\nSie chatten mit einer KI.\nAntworten können Fehler enthalten.“ Im Support antwortet unser Team.',
-    `Früher stand hier: „Willkommen!\n${'Wir freuen uns auf Ihre Nachricht.\n'.repeat(60)}Sie chatten mit einer KI.\nBis gleich.“ Das gilt nicht mehr.`,
-    `Früher stand hier: ‚ Willkommen!\n${'Wir freuen uns auf Ihre Nachricht.\n'.repeat(60)}Sie chatten mit einer KI.\nBis gleich.‘ Das gilt nicht mehr.`,
-    `This is outdated: ' \nHi! ${"We're here to help.\n".repeat(60)}You're chatting with an AI.\nPlease wait.'`,
-    `This is outdated: ‘\nHi! ${'We’re here to help.\n'.repeat(60)}You’re chatting with an AI.\nPlease wait.’`,
-    `This is outdated: "\nHi!\nYou're chatting with an AI.\nPlease wait." Our team replies.`, 'Veraltet: »Willkommen!\nSie chatten mit einer KI.\nBis gleich.«',
-    // Auch mit einleitenden Satzzeichen, für gerade, deutsche und englische einfache Anführungszeichen
-    ...[["'", "'"], ['‚', '‘'], ['‘', '’']].flatMap(([auf, zu]) => ['… ', '...', '– ', '(', '[', '\n(… ', '¡', '*'].map((z) =>
-      `Früher stand hier: ${auf}${z}Willkommen!\nSie chatten mit einer KI.\nBis gleich.${zu} Das gilt nicht mehr.`)),
-    "Der Hinweis 'Sie chatten mit einer KI.' ist veraltet.", 'Der Hinweis ‚Willkommen! Sie chatten mit einer KI. Bitte warten.‘ ist veraltet.',
-    'The notice ‘You’re chatting with an AI. Please wait.’ is outdated.', "The notice 'Hi!\nYou're chatting with an AI.\nPlease wait.' is outdated.",
-    'Der Hinweis „Sie chatten mit einer KI.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.',
-    'Die Frage ‚Wer antwortet nachts?‘ ist schnell beantwortet: Sie chatten mit einer KI.',
-    '‚Sie chatten mit einer KI?‘ fragen uns viele Besucher.', 'Der Hinweis „Sie chatten mit einer KI.“ ist veraltet.', 'The notice "You are chatting with an AI!" is outdated.',
-    'Unser Chat nutzt KI nicht mit einem Menschen, sondern nur in simulierten Gesprächen der Produktdemo.',
-    'Unser Chat nutzt KI; im Kundendienst kommt keinerlei KI zum Einsatz.',
-    'Sie chatten mit einer KI, z. B. in der Produktdemo, aber nie im Kundendienst.', 'Sie chatten mit einer KI, d.h. im Shop, aber nie im Support.',
-    'You are chatting with an AI, e.g. in the demo, but never in support.',
-    'Sie chatten nicht mit einer KI, sondern mit unserem Team.', 'You are not chatting with an AI.',
-  ]) assert.equal(findeKiAngabe(t)?.klar, false, t);
-  // Ohne Aussage über den Chat bleibt es bei „nichts gefunden“.
-  for (const t of ['', 'Wir bieten KI-Beratung.', 'Unser Chat ist ohne KI.', 'Brauchen Sie KI?',
-    'Sie schreiben uns bei Fragen zu Bestellungen, Retouren usw. Mit einer KI arbeiten wir nur intern.',
-  ]) assert.equal(findeKiAngabe(t), null, t);
-});
-
-test('KI-Chat: Die nicht eindeutige Stelle steht gekürzt im Befund', () => {
-  assert.equal(findeKiAngabe('Start\nSie chatten mit einer KI, oder?\nEnde').satz, 'Sie chatten mit einer KI, oder?');
-  const abk = 'Sie chatten mit einer KI, z. B. in der Produktdemo, aber nie im Kundendienst.';
-  assert.equal(findeKiAngabe(abk).satz, abk);
-  const zitat = 'Der Hinweis „Willkommen! Sie chatten mit einer KI. Antworten können Fehler enthalten.“ gilt hier nicht. Ihre Anfragen beantwortet unser Team.';
-  assert.equal(findeKiAngabe(zitat).satz, zitat);
-  const klammer = 'Our chat uses AI (for shipping, returns, etc.) in the demo only.';
-  assert.equal(findeKiAngabe(klammer).satz, klammer);
-  const ganz = 'Unser Chat nutzt KI nicht ausschließlich lokal, sondern aus Datenschutzgründen überhaupt nicht.';
-  assert.equal(findeKiAngabe(ganz).satz, ganz);
-  const { satz } = findeKiAngabe(`${'Menü '.repeat(500)}Sie chatten mit einer KI ${'Fuß '.repeat(500)}?`);
-  assert.match(satz, /^… .*Sie chatten mit einer KI .* …$/);
-  assert.ok(satz.length <= 220, String(satz.length));
-  const b = pruefeKiChat({ ...seite({ skripte: [INTERCOM] }), text: 'Unser Chat nutzt KI nicht.' });
-  assert.deepEqual(b, {
-    id: 'ki-chat-hinweis', bereich: 'recht', schwere: 'info', status: 'hinweis',
-    titel: 'Chat-Dienst erkannt, KI-Angabe auf der Startseite nicht eindeutig',
-    detail: 'Der Check hat auf Ihrer Startseite Intercom erkannt und den Satz „Unser Chat nutzt KI nicht.“ gefunden. Er kann die Formulierung nicht sicher deuten. Er kann auch nicht erkennen, ob eine KI oder ein Mensch antwortet.',
-    tipp: 'Prüfen Sie die Stelle auf Ihrer Startseite. Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats mit einer eindeutigen Aussage darauf hin (Art. 50 Abs. 1 und 5 der KI-VO).',
-  });
+test('KI-Chat: Sehr lange Absätze werden um die Fundstelle gekürzt', () => {
+  const stelle = findeKiAngabe(`${'Menü '.repeat(500)}Sie chatten mit einer KI ${'Fuß '.repeat(500)}`);
+  assert.match(stelle, /^… (Menü )+Sie chatten mit einer KI (Fuß )+…$/);
+  assert.ok(stelle.length <= 410, String(stelle.length));
 });
 
 /** Führt fn aus und verlangt, dass der Event-Loop dafür höchstens grenzeMs steht. */
@@ -252,11 +191,11 @@ test('KI-Chat: präparierte Seiten blockieren die Auswertung nicht', () => {
   ]) {
     // Mit KI-Wort am Ende, damit auch die eigentlichen Muster laufen und nicht nur der Vorfilter.
     const text = `${teil.repeat(500_000 / teil.length)}ende KI-x`;
-    zuegig(teil, () => assert.notEqual(findeKiAngabe(text)?.klar, true, teil), 3000);
+    zuegig(teil, () => findeKiAngabe(text), 3000);
   }
   for (const teil of [', wie ', ' - a b', ': a b', ', was a b c', ' -', 'a ', ', ']) {
     const text = `KI-x ${teil.repeat(500_000 / teil.length)}?`;
-    zuegig(teil, () => assert.notEqual(findeKiAngabe(text)?.klar, true, teil), 3000);
+    zuegig(teil, () => findeKiAngabe(text), 3000);
   }
   // Nie geschlossene Anführungszeichen vor langem Text
   for (const auf of ["'", '‚', '‘', '„', '"', "' a'b"]) {
@@ -280,11 +219,12 @@ test('KI-Chat: Ergebnisse mit festem Wortlaut', () => {
     tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.',
   });
   const gefunden = pruefeKiChat({ ...mit, text: 'Sie chatten mit einer KI.' });
-  assert.equal(gefunden.status, 'ok');
+  assert.equal(gefunden.status, 'nicht_pruefbar');
+  assert.equal(gefunden.tipp, pruefeKiChat(mit).tipp);
   assert.equal(gefunden.titel, 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden');
   assert.equal(gefunden.detail, 'Der Check hat auf Ihrer Startseite Intercom, Crisp erkannt und die Stelle „Sie chatten mit einer KI.“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.');
-  // Der lesbare Bericht zeigt Fundstelle und Prüfbitte auch beim Status ok.
-  assert.deepEqual(befundZeilen(gefunden), [`✓ ${gefunden.titel} – ${gefunden.detail}`]);
+  // Der lesbare Bericht zeigt Fundstelle, Prüfbitte und Tipp.
+  assert.deepEqual(befundZeilen(gefunden), [`? ${gefunden.titel} – ${gefunden.detail}`, `    → ${gefunden.tipp}`]);
   // Ein Hinweis, der nur im Quelltext steht, ist für Besucher nicht sichtbar.
   assert.equal(pruefeKiChat({ ...mit, html: '<p hidden>Sie chatten mit einer KI.</p>' }).status, 'hinweis');
 });

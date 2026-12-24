@@ -117,8 +117,9 @@ export function erkenneChatDienste({ html = '', anfragen = [], skripte = [] } = 
 
 // --- KI-Hinweis ---------------------------------------------------------------------------
 // Gesucht wird eine Aussage über den Chat, den Assistenten oder das Gespräch selbst. „KI“
-// allein und Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) zählen nicht. Im Zweifel
-// lieber kein klarer Treffer: Der Hinweis dazu ist ohne Einfluss auf den Punktwert.
+// allein und Werbung („KI-Beratung“, „KI-Chatbots für Ihr Unternehmen“) zählen nicht. Ob eine Stelle
+// verneint, zitiert oder auf eine Demo bezogen ist, lässt sich an Wörtern nicht sicher ablesen. Deshalb
+// gibt es dafür nie „ok“: Der Check zeigt die Stelle, das Urteil trifft der Leser.
 const VOR = '(?<![\\p{L}\\p{N}-])';
 const KI = `${VOR}(?:KI|AI|künstliche[nr]? Intelligenz|artificial intelligence)`;
 const BOT = '(?:system|assistent(?:en|in)?|assistant|chat-?bot|chat|bot|agent(?:en)?|(?:sprach)?modell|model|tool)';
@@ -129,7 +130,7 @@ const KI_BOT = `${KI}${ART_KI}[- ]${BOT}${ENDE}`;
 const ADJ = '(?:(?:virtuelle|digitale|automatische|automatisierte|intelligente|generative|virtual|digital|automated|generative|friendly)[nmrs]? ){0,2}';
 const ARTIKEL = '(?:einer|einem|unserer|unserem|dieser|diesem|der|dem|an?|our|the|this)';
 const MIT_KI = `(?:mit|with|to) (?:\\p{L}+, )?${ARTIKEL} ${ADJ}${KI_ANGABE}`;
-const LUECKE = '(?: [^\\n]{0,80}?)? ';
+const LUECKE = '(?: [^\\n.!?]{0,80}?)? ';
 // Nur diese Wörter dürfen zwischen „Chat ist/antwortet …“ und der KI-Angabe stehen.
 const BINDEWORT = '(?:(?:Ihnen|Sie|dir|dich|euch|eine?[mnr]?|unsere?[mr]?|von|durch|mit|mithilfe|auf|vollständig|teilweise|automatisch|an?|our|by|with|on|powered|operated|run|provided|generated|written|based|built|fully|partly|automatically) ){0,5}';
 const CHAT = `${VOR}(?:dieser|diesem|unser|unserem|der|im|this|our|the) (?:[\\p{L}]+[- ])?(?:chat|chat-?bot|bot|(?:chat-?)?assistent|(?:chat )?assistant)`;
@@ -159,67 +160,32 @@ const HINWEISE = [
   `${VOR}(?:dies|das|this) (?:ist|is) (?:ein|an) ${ADJ}${KI_BOT}`,
   `${VOR}(?:unsere|diese|our) ${ADJ}${KI_ANGABE} (?:beantwortet|antwortet|answers)`,
   `${VOR}(?:unser|dieser|our|this) ${ADJ}${KI_BOT} (?:beantwortet|antwortet|answers|responds|(?:kann|can|may)\\b[^\\n]{0,30} (?:Fehler|irren|mistakes|errors))`,
-].map((muster) => new RegExp(muster, 'giu'));
+].map((muster) => new RegExp(muster, 'iu'));
 
 const KI_WORT = new RegExp(KI, 'iu');
-// Jede Verneinung im Satz macht die Angabe unklar, egal worauf sie sich bezieht. Einzige Ausnahme ist die
-// übliche Formel „nicht mit einem Menschen, sondern mit einer KI“.
-const VERNEINUNG = /(?<![\p{L}-])(?:nicht|nie|niemals|nirgends|weder|ohne|kein(?:e[nmrs]?|erlei)?|not|never|no|none|neither|without|cannot|\p{L}+n't)(?![\p{L}])/iu;
-const KEIN_MENSCH = new RegExp(
-  `(?<![\\p{L}-])(?:nicht mit (?:einem |einer )?(?:echten |realen )?(?:Menschen|Person|Mitarbeiter(?:in)?),? sondern|not (?:\\p{L}+ )?(?:with|to) an? (?:real |live )?(?:human|person)(?: being)?,? but) (?=${MIT_KI}|${ARTIKEL} ${ADJ}${KI_ANGABE})`, 'giu');
-// Zitate dürfen über Zeilen gehen. Einfache Anführungszeichen zählen nur paarweise am Wortrand, sonst sind es
-// Apostrophe. Gefundene Zitate kommen auf eine Zeile und bekommen eine Marke, die im Auszug wieder entfällt.
-const MARKE = '\ue000';
-const ZITATE = /[„“"«»][^„“”"«»]*[“”"«»]|(?<![\p{L}\p{N}])['‚‘](?:[^'‚‘’]|(?<=\p{L})['’](?=\p{L}))*['‘’](?![\p{L}\p{N}])/gu;
-const ZITAT = /["„“”«»\ue000]/;
-// Satzzeichen in Abkürzungen und vor einem schließenden Anführungszeichen beenden keinen Satz. Sie werden
-// zum Trennen ersetzt und im Zitat wiederhergestellt.
-const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|i\. ?d\. ?R|bzw|inkl|ggf|evtl|ca|vgl|e\. ?g|i\. ?e)\./giu;
-// „usw.“ kann einen Satz beenden: Es trennt nur nicht, wenn es klein weitergeht.
-const USW = /(?<![\p{L}\p{N}])(?:usw|etc)\.(?=[,;)]| \p{Ll})/gu;
-const VOR_ZITATENDE = /[.!?]{1,3}(?=["“”»'])/g;
-const ERSATZ = { '.': '\u2024', '!': '\ufe57', '?': '\ufe56' };
-const schuetze = (s) => s.replace(/[.!?]/g, (z) => ERSATZ[z]);
-const stelleHer = (s) => s.replaceAll(MARKE, '').replaceAll(ERSATZ['.'], '.').replaceAll(ERSATZ['!'], '!').replaceAll(ERSATZ['?'], '?');
-const istVerneint = (satz) => VERNEINUNG.test(satz.replace(KEIN_MENSCH, ''));
-
 const GANZ = 400;
-const UMFELD = 60;
-const MAX_STELLE = 90;
+const UMFELD = 150;
+const MAX_STELLE = 100;
 
-/** Der ganze Satz, bei Überlänge die Fundstelle mit etwas Umfeld, damit auch ein sehr langer „Satz“ (Menüs ohne Punkt) lesbar bleibt. */
-function auszug(satz, start, ende) {
-  if (satz.length <= GANZ) return satz.trim();
-  const von = start > UMFELD ? satz.indexOf(' ', start - UMFELD) + 1 : 0;
+/** Der ganze Absatz, bei Überlänge die Fundstelle mit etwas Umfeld. */
+function auszug(absatz, start, ende) {
+  if (absatz.length <= GANZ) return absatz;
+  const von = start > UMFELD ? absatz.indexOf(' ', start - UMFELD) + 1 : 0;
   const grenze = Math.min(ende, start + MAX_STELLE) + UMFELD;
-  const bis = grenze < satz.length ? satz.lastIndexOf(' ', grenze) : satz.length;
-  return `${von ? '… ' : ''}${satz.slice(von, bis).trim()}${bis < satz.length ? ' …' : ''}`;
+  const bis = grenze < absatz.length ? absatz.lastIndexOf(' ', grenze) : absatz.length;
+  return `${von ? '… ' : ''}${absatz.slice(von, bis).trim()}${bis < absatz.length ? ' …' : ''}`;
 }
 
-/**
- * Sucht im sichtbaren Text eine Aussage über KI im Chat, im Assistenten oder im Gespräch.
- * null = nichts gefunden, klar = Aussage. Steht sie in einer Frage, neben einer Verneinung oder
- * einem Zitat, ist sie nicht klar: Was gemeint ist, lässt sich an Wörtern nicht sicher ablesen, das entscheidet der Leser.
- */
+/** Erste Stelle im sichtbaren Text, die ein KI-Hinweis zum Chat sein kann, sonst null. */
 export function findeKiAngabe(text) {
-  const saetze = normalisiereText(text).replaceAll(MARKE, '')
-    .replace(ZITATE, (z) => MARKE + z.replaceAll('\n', ' ')).replace(/[’‘]/g, "'")
-    .replace(ABKUERZUNG, schuetze).replace(USW, schuetze).replace(VOR_ZITATENDE, schuetze)
-    // Ein Zitat kann mehrere Sätze umfassen und davor oder danach zurückgenommen werden: Absatz ganz lassen.
-    .split('\n').flatMap((absatz) => (ZITAT.test(absatz) ? [absatz] : absatz.match(/[^.!?]+[.!?]*/g) || []));
-  let unklar = null;
-  for (const satz of saetze) {
-    if (!KI_WORT.test(satz)) continue;
-    const klar = !/[?\ufe56]/.test(satz) && !istVerneint(satz) && !ZITAT.test(satz);
+  for (const absatz of normalisiereText(text).replace(/[’‘]/g, "'").split('\n')) {
+    if (!KI_WORT.test(absatz)) continue;
     for (const re of HINWEISE) {
-      for (const m of satz.matchAll(re)) {
-        const angabe = { klar, satz: stelleHer(auszug(satz, m.index, m.index + m[0].length)) };
-        if (klar) return angabe;
-        unklar ??= angabe;
-      }
+      const m = re.exec(absatz);
+      if (m) return auszug(absatz, m.index, m.index + m[0].length);
     }
   }
-  return unklar;
+  return null;
 }
 
 export const kiChatNichtPruefbar = (grund) => nichtPruefbar(ID, BEREICH, KI_CHAT_TITEL, grund);
@@ -232,23 +198,18 @@ export function pruefeKiChat(seite) {
 
   const dienste = erkenneChatDienste(seite);
   if (!dienste.length) return ok(ID, BEREICH, 'Kein bekannter Chat-Dienst erkannt');
-  const angabe = findeKiAngabe(seite.textVoll ?? seite.text);
-  if (angabe?.klar) {
-    return ok(ID, BEREICH, 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden',
-      `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und die Stelle „${angabe.satz}“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`);
-  }
-  if (angabe) {
+  const tipp = 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.';
+  const stelle = findeKiAngabe(seite.textVoll ?? seite.text);
+  if (stelle) {
     return befund({
-      id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
-      titel: 'Chat-Dienst erkannt, KI-Angabe auf der Startseite nicht eindeutig',
-      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und den Satz „${angabe.satz}“ gefunden. Er kann die Formulierung nicht sicher deuten. Er kann auch nicht erkennen, ob eine KI oder ein Mensch antwortet.`,
-      tipp: 'Prüfen Sie die Stelle auf Ihrer Startseite. Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats mit einer eindeutigen Aussage darauf hin (Art. 50 Abs. 1 und 5 der KI-VO).',
+      id: ID, bereich: BEREICH, schwere: 'info', status: 'nicht_pruefbar', tipp,
+      titel: 'Möglicher KI-Hinweis im sichtbaren Text der Startseite gefunden',
+      detail: `Der Check hat auf Ihrer Startseite ${dienste.join(', ')} erkannt und die Stelle „${stelle}“ im sichtbaren Text gefunden. Der Check kann den Zusammenhang nicht beurteilen. Bitte prüfen Sie, ob die Stelle für diesen Chat gilt und vor Beginn des Chats sichtbar ist.`,
     });
   }
   return befund({
-    id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis',
+    id: ID, bereich: BEREICH, schwere: 'info', status: 'hinweis', tipp,
     titel: 'Chat-Dienst erkannt, kein KI-Hinweis auf der Startseite gefunden',
     detail: `Der Check hat einen Chat-Dienst erkannt (${dienste.join(', ')}) und im sichtbaren Text der Startseite keinen KI-Hinweis gefunden. Er kann weder erkennen, ob eine KI oder ein Mensch antwortet, noch Hinweise im geöffneten Chatfenster erfassen.`,
-    tipp: 'Falls eine KI antwortet und das für Ihre Besucher nicht offensichtlich ist, weisen Sie spätestens zu Beginn des Chats darauf hin. Maßgeblich für diese Information ist Art. 50 Abs. 1 und 5 der KI-VO.',
   });
 }
