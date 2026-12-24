@@ -44,7 +44,7 @@ export function pruefeWiderruf(seite) {
   const grund = seitenGrund(seite);
   if (grund) return nichtPruefbar(WIDERRUF, BEREICH, 'Widerrufsfunktion', grund);
   const tipp = 'Wenn Verbraucher über Ihre Website Verträge schließen und ein Widerrufsrecht haben, muss die Widerrufsfunktion während der gesamten Widerrufsfrist ständig verfügbar, hervorgehoben platziert und leicht zugänglich sein. Beschriften Sie die Funktion gut lesbar mit „Vertrag widerrufen“ oder einer gleichbedeutenden eindeutigen Formulierung. Zur Orientierung dient § 356a BGB.';
-  if (hatWiderrufsfunktion({ links: seite.links, knoepfe: seite.knoepfe, text: seite.textVoll ?? seite.text })) {
+  if (hatWiderrufsfunktion({ links: seite.links, knoepfe: seite.knoepfe, text: seite.textOhneAuswahl ?? seite.text })) {
     return befund({
       id: WIDERRUF, bereich: BEREICH, status: 'nicht_pruefbar', tipp,
       titel: 'Mögliche Widerrufsfunktion auf der Startseite gefunden',
@@ -78,7 +78,7 @@ export function findeUmweltbegriffe(text) {
 export function pruefeUmwelt(seite) {
   const grund = seitenGrund(seite);
   if (grund) return nichtPruefbar(UMWELT, BEREICH, 'Umweltaussagen', grund);
-  const begriffe = findeUmweltbegriffe(seite.textVoll ?? seite.text);
+  const begriffe = findeUmweltbegriffe(seite.textOhneAuswahl ?? seite.text);
   if (!begriffe.length) return ok(UMWELT, BEREICH, 'Keiner der gesuchten Umweltbegriffe auf der Startseite gefunden');
   return befund({
     id: UMWELT, bereich: BEREICH, status: 'hinweis',

@@ -67,7 +67,7 @@ test('Umwelt: Ergebnisse mit festem Wortlaut, ohne Text der Seite', () => {
   assert.equal(b.detail, 'Im Text Ihrer Startseite wurden folgende Begriffe gefunden: „umweltfreundlich“, „klimaneutral“. Der Check kann nicht beurteilen, worauf sich die Aussagen beziehen, ob sie verneint werden oder ob Nachweise vorliegen.');
   assert.match(b.tipp, /Anhang zu § 3 Abs\. 3 UWG, Nr\. 4a bis 4c\.$/);
   // Der volle Text zählt, nicht nur der Anfang.
-  assert.equal(pruefeUmwelt(seite({ text: 'Hallo', textVoll: 'Hallo klimaneutral' })).status, 'hinweis');
+  assert.equal(pruefeUmwelt(seite({ text: 'Hallo', textOhneAuswahl: 'Hallo klimaneutral' })).status, 'hinweis');
 });
 
 test('Widerruf und Umwelt: Browserfehler und Abfrageseite sind nicht prüfbar', () => {
@@ -127,6 +127,9 @@ test('Widerruf und Umwelt in pruefe(): im echten Browser', async () => {
     [UNSICHTBAR('Vertrag widerrufen') + '<a href="/cart">Cart</a>', [['hinweis'], ['ok']]],
     // Der Warenkorb zählt nur mit sichtbarem Linktext oder passendem Pfad, nicht mit einem Auswahlpunkt.
     [UNSICHTBAR('Warenkorb') + '<a href="/hilfe"><select><option>Warenkorb</option></select></a>', [['ok'], ['ok']]],
+    // Auswahlpunkte einer Liste sind kein Text der Seite, sichtbarer Text daneben schon.
+    ['<a href="/cart">Cart</a><select><option selected>Bitte wählen</option><option>Vertrag widerrufen</option><option>klimaneutral</option></select>', [['hinweis'], ['ok']]],
+    ['<a href="/cart">Cart</a><select><option>Vertrag widerrufen</option></select><p>Vertrag widerrufen</p><p>klimaneutral</p>', [['nicht_pruefbar'], ['hinweis']]],
     ['<a href="/x1">Zum <b>Warenkorb</b> (0)<input value="Hilfe"></a>', [['hinweis'], ['ok']]],
     ['<p style="display:none">klimaneutral</p><p>Hallo</p>', [['ok'], ['ok']]],
   ];
@@ -146,6 +149,18 @@ test('ladeSeite: Beschriftung sichtbarer Knöpfe, ohne Feldinhalte, Verstecktes,
     assert.deepEqual(links.map((l) => l.sichtbar).filter(Boolean), ['Kasse', 'Menü']);
     assert.match(textVoll, /Weiter/);
     assert.doesNotMatch(textVoll, /geheim/);
+  } finally { await server.schliessen(); }
+});
+
+test('ladeSeite: Text ohne Auswahllisten, Seite danach unverändert, auch mit strenger CSP', async () => {
+  const seiteMitListe = '<body><p>Anfang</p><select style="display:block!important;color:red"><option>Punkt eins</option><option>Punkt zwei</option></select><select><option>Drei</option></select><p>Ende</p></body>';
+  const server = await starteServer((req, res) => { res.writeHead(200, { ...kopf, 'content-security-policy': "default-src 'none'; style-src 'none'" }); res.end(seiteMitListe); });
+  try {
+    const { abruf, chromePfad } = testOptionen(server);
+    const { textVoll, textOhneAuswahl, html } = await ladeSeite(new URL('https://shop.test/'), { abruf, chromePfad });
+    assert.match(textVoll, /Punkt zwei/);
+    assert.equal(textOhneAuswahl.replace(/\s+/g, ' '), 'Anfang Ende');
+    assert.ok(html.includes('style="display:block!important;color:red"') && html.includes('<select><option>Drei'), html);
   } finally { await server.schliessen(); }
 });
 

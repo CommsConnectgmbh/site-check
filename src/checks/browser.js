@@ -161,7 +161,14 @@ export async function ladeSeite(url, { zeitlimitMs = 25_000, gesamtMs = 60_000, 
       // Ist body oder html selbst ausgeblendet, liefert innerText auch unsichtbaren Text und Skripttext.
       const dargestellt = document.body && [document.documentElement, document.body].every((e) => getComputedStyle(e).display !== 'none');
       const inhalt = document.body ? document.body.innerText.slice(0, 500_000) : '';
-      return { links, knoepfe, text: inhalt.slice(0, 20000), textVoll: dargestellt ? inhalt : '', html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
+      const daten = { links, knoepfe, text: inhalt.slice(0, 20000), textVoll: dargestellt ? inhalt : '', html: document.documentElement.outerHTML.slice(0, 1_500_000), titel: document.title };
+      // innerText enthält auch nicht ausgewählte Punkte von Auswahllisten. Listen kurz ausblenden, lesen, zurücksetzen:
+      // Das läuft ohne Unterbrechung, die Seite zeichnet dazwischen nicht.
+      const listen = [...document.querySelectorAll('select')].map((e) => [e, e.getAttribute('style')]);
+      for (const [e] of listen) e.style.setProperty('display', 'none', 'important');
+      daten.textOhneAuswahl = dargestellt && listen.length ? document.body.innerText.slice(0, 500_000) : daten.textVoll;
+      for (const [e, stil] of listen) { if (stil === null) e.removeAttribute('style'); else e.style.cssText = stil; }
+      return daten;
     }), 8000, BLOCKIERT) });
     let daten;
     try {
